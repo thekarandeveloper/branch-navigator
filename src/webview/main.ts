@@ -4,10 +4,9 @@ import type { BoardBranch, BoardRepo, BoardState } from '../boardModel';
 declare function acquireVsCodeApi(): { postMessage(m: unknown): void; getState(): any; setState(s: unknown): void };
 const vscode = acquireVsCodeApi();
 
-interface View { scope: 'local' | 'remote'; q: string; paths: Record<string, string[]>; closed: Record<string, boolean> }
+interface View { q: string; paths: Record<string, string[]>; closed: Record<string, boolean> }
 const saved = vscode.getState() as Partial<View> | undefined;
 const view: View = {
-  scope: saved?.scope === 'remote' ? 'remote' : 'local',
   q: typeof saved?.q === 'string' ? saved.q : '',
   paths: saved?.paths ?? {},
   closed: saved?.closed ?? {}
@@ -55,11 +54,21 @@ const post = (m: Record<string, unknown>) => vscode.postMessage(m);
 const many = () => (state?.repos.length ?? 0) > 1;
 const pathOf = (root: string) => view.paths[root] ?? [];
 
-/** The branches a repository shows in the chosen tab. With several remotes, the remote name is the first folder. */
+/** Local and remote as one list: a local branch once (dated by whichever side changed last), then remote-only branches. */
+const mergedCache = new WeakMap<BoardRepo, BoardBranch[]>();
 function scopeBranches(r: BoardRepo): BoardBranch[] {
-  if (view.scope === 'local') { return r.locals; }
-  if (r.remotes.length === 1) { return r.remotes[0].branches; }
-  return r.remotes.flatMap(x => x.branches.map(b => ({ ...b, n: `${x.name}/${b.n}` })));
+  const hit = mergedCache.get(r);
+  if (hit) { return hit; }
+  const byName = new Map<string, BoardBranch>(r.locals.map(b => [b.n, b]));
+  for (const x of r.remotes) {
+    for (const b of x.branches) {
+      const have = byName.get(b.n);
+      if (!have) { byName.set(b.n, b); } else if (have.k === 'l' && b.d > have.d) { byName.set(b.n, { ...have, d: b.d }); }
+    }
+  }
+  const out = [...byName.values()];
+  mergedCache.set(r, out);
+  return out;
 }
 
 /* ---------- pieces ---------- */
@@ -70,9 +79,11 @@ function rowHtml(b: BoardBranch, label: string, q = ''): string {
   if (b.a) { tags.push(`<span class="num">${b.a}↑</span>`); }
   const meta: string[] = [];
   if (b.d) { meta.push(`Updated ${ago(b.d)} ago`); }
-  if (b.u === 0) { meta.push('(not on remote)'); }
-  if (b.u === 2) { meta.push('<span class="warn">(remote gone)</span>'); }
-  if (b.h) { meta.push('(checked out)'); }
+  if (b.k === 'l') {
+    meta.push(b.u === 0 ? 'local (not on remote)' : b.u === 2 ? 'local <span class="warn">(remote gone)</span>' : 'local');
+  } else {
+    meta.push(esc(b.r.slice(0, b.r.length - b.n.length - 1) || 'remote'));
+  }
   const when = b.d ? new Date(b.d * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
   const tip = `${b.r}\n${b.s}\n${b.w}${when ? ' · ' + when : ''}`;
   return `<div class="row${b.c ? ' current' : ''}" tabindex="0" data-k="${b.k}" data-r="${esc(b.r)}" title="${esc(tip)}">
@@ -88,16 +99,6 @@ function rowHtml(b: BoardBranch, label: string, q = ''): string {
 
 function section(title: string, icon: string, body: string, count?: number): string {
   return `<div class="sec"><div class="sec-title">${icon}<span>${title}</span>${count !== undefined ? `<span class="count">${count}</span>` : ''}</div>${body}</div>`;
-}
-
-function tabsHtml(): string {
-  const repos = state?.repos ?? [];
-  const local = repos.reduce((n, r) => n + r.locals.length, 0);
-  const remote = repos.reduce((n, r) => n + r.remotes.reduce((m, x) => m + x.branches.length, 0), 0);
-  const names = [...new Set(repos.flatMap(r => r.remotes.map(x => x.name)))];
-  const remoteLabel = names.length === 1 ? names[0] : 'Remote';
-  return [{ id: 'local', label: 'Local', count: local }, { id: 'remote', label: remoteLabel, count: remote }]
-    .map(t => `<button class="tab${t.id === view.scope ? ' on' : ''}" data-scope="${t.id}">${esc(t.label)}<span class="count">${t.count}</span></button>`).join('');
 }
 
 /** A repository's heading: its name and the branch it is on, with new branch and fetch on hover. */
@@ -123,14 +124,14 @@ function repoBody(r: BoardRepo): string {
   const atRoot = path.length === 0;
   let out = '';
 
-  if (atRoot && view.scope === 'local') {
+  if (atRoot) {
     const byName = new Map(r.locals.map(b => [b.n, b]));
     const pinned = r.favs.map(n => byName.get(n)).filter((b): b is BoardBranch => !!b);
     if (pinned.length) { out += section('Pinned', I.star, pinned.map(b => rowHtml(b, b.n)).join('')); }
   }
 
   if (!atRoot) {
-    const parts = [view.scope === 'local' ? 'Local' : 'Remote', ...path];
+    const parts = ['All', ...path];
     out += `<nav class="crumbs"><button class="ib" data-up="1" title="Back">${I.up}</button>${parts.map((p, i) =>
       i === parts.length - 1 ? `<span class="crumb last">${esc(p)}</span>`
         : `<button class="crumb" data-depth="${i}">${esc(p)}</button><span class="sep">${I.chev}</span>`).join('')}</nav>`;
@@ -148,7 +149,7 @@ function repoBody(r: BoardRepo): string {
       </button>`).join('');
     // One list: folders first, then the branches sitting at this level.
     out += section('Branches', I.branch, `<div class="grid">${folderCards}${leaves.map(b => rowHtml(b, b.n.split('/').pop()!)).join('')}</div>`, total);
-  } else { out += `<div class="empty small">No ${view.scope === 'local' ? 'local' : 'remote'} branches.</div>`; }
+  } else { out += '<div class="empty small">No branches.</div>'; }
   return out;
 }
 
@@ -195,7 +196,6 @@ app.innerHTML = `
   <header id="top"></header>
   <div class="search">${I.search}<input id="q" type="text" placeholder="Search branches in every repository" spellcheck="false" autocomplete="off">
     <button class="ib" id="clear" title="Clear">${I.close}</button></div>
-  <div id="tabs" class="tabs"></div>
   <main id="content"></main>`;
 const $ = (id: string) => document.getElementById(id)!;
 const input = $('q') as HTMLInputElement;
@@ -210,7 +210,6 @@ function render(): void {
   input.placeholder = many() ? 'Search branches in every repository' : 'Search branches';
   $('clear').style.visibility = view.q ? 'visible' : 'hidden';
   $('top').innerHTML = `<span class="ws" title="${esc(state?.workspace ?? '')}">${esc(state?.workspace ?? 'Branches')}</span>`;
-  $('tabs').innerHTML = repos.length ? tabsHtml() : '';
   const scroll = document.scrollingElement?.scrollTop ?? 0;
   $('content').innerHTML = contentHtml();
   if (document.scrollingElement) { document.scrollingElement.scrollTop = scroll; }
@@ -255,8 +254,6 @@ document.addEventListener('click', e => {
   if (act && row) { e.stopPropagation(); branchMessage(row, act.dataset.act!); return; }
   if (row) { branchMessage(row, 'checkout'); return; }
 
-  const tab = el.closest<HTMLElement>('[data-scope]');
-  if (tab) { view.scope = tab.dataset.scope as View['scope']; view.paths = {}; render(); return; }
 
   const root = rootOf(el);
   if (!root) { return; }

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.3
+- The sidebar drops the Local and remote tabs and shows one merged list, like the popup. Each branch says `local` or names its remote.
+
 ## 0.5.2
 - Create New Branch is one list: the create row, then Local and remote folders together, then branches that already match (picking one checks it out). The Checkout, Create from and Repository rows are gone.
 

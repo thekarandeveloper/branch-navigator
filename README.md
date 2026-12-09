@@ -15,7 +15,8 @@ Open it from the Branch Navigator icon in the activity bar.
 
 - **One search for every repository.** Results are grouped by repository, then by folder,
   newest first.
-- **Local and remote tabs**, with branch counts.
+- **Local and remote in one list.** A branch you have locally appears once and says `local`
+  (or `local (not on remote)`); a branch only on the remote names its remote, such as `origin`.
 - **One group per repository**, headed by its name and the branch it is on. A `*` means
   uncommitted changes. Click the heading to fold it. Hover it for New Branch and Fetch.
 - **Folders and branches as cards.** A folder shows how many branches it holds and when the
