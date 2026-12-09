@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.7
+- Recent is back in the sidebar: the branch you are on and the last three you switched from.
+
 ## 0.5.6
 - Opening a file from a repository VS Code's git panel never picked up (outside the workspace, or nested in another) now switches the status bar to it.
 - No more "Channel has been closed" error when the extension restarts mid git call.

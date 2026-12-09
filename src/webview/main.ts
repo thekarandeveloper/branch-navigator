@@ -29,6 +29,7 @@ const I = {
   down: svg(`<path ${S} d="M4.5 6.5 8 10l3.5-3.5"/>`),
   up: svg(`<path ${S} d="M10 4 6 8l4 4"/>`),
   repo: svg('<path fill="currentColor" d="M4 1.5h8.5a.5.5 0 0 1 .5.5v10a.5.5 0 0 1-.5.5H4.5a1 1 0 0 0 0 2h8a.5.5 0 0 1 0 1h-8A2 2 0 0 1 2.5 13.5v-10A2 2 0 0 1 4 1.5z"/>'),
+  clock: svg(`<g ${S}><circle cx="8" cy="8" r="5.75"/><path d="M8 4.8V8l2.2 1.5"/></g>`),
   star: svg('<path fill="currentColor" d="M8 1.6l1.95 3.95 4.36.63-3.15 3.08.74 4.34L8 11.55 4.1 13.6l.74-4.34-3.15-3.08 4.36-.63z"/>'),
 };
 
@@ -128,6 +129,12 @@ function repoBody(r: BoardRepo): string {
     const byName = new Map(r.locals.map(b => [b.n, b]));
     const pinned = r.favs.map(n => byName.get(n)).filter((b): b is BoardBranch => !!b);
     if (pinned.length) { out += section('Pinned', I.star, pinned.map(b => rowHtml(b, b.n)).join('')); }
+    // The branch you are on, then the ones you last switched from: four at most.
+    const current = r.locals.find(b => b.c);
+    const recent = [current, ...r.recent.map(n => byName.get(n))]
+      .filter((b, i, all): b is BoardBranch => !!b && all.indexOf(b) === i)
+      .slice(0, 4);
+    if (recent.length) { out += section('Recent', I.clock, `<div class="grid">${recent.map(b => rowHtml(b, b.n)).join('')}</div>`); }
   }
 
   let crumbs = '';
