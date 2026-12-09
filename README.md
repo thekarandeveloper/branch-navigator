@@ -19,6 +19,8 @@ Open it from the Branch Navigator icon in the activity bar.
   (or `local (not on remote)`); a branch only on the remote names its remote, such as `origin`.
 - **One group per repository**, headed by its name and the branch it is on. A `*` means
   uncommitted changes. Click the heading to fold it. Hover it for New Branch and Fetch.
+- **Pinned and Recent** at the top of each repository: branches you pinned, then the branch
+  you are on and the last three you switched from.
 - **Folders and branches as cards.** A folder shows how many branches it holds and when the
   newest one changed. Click it to go in, and use the breadcrumb or Backspace to come back out.
   Each repository remembers where you were.
