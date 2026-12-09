@@ -34,7 +34,8 @@ other action). Right-click does the same as **⋯**. Arrow keys and Enter work t
 
 Click the branch name in the status bar, or press `Ctrl+Shift+``.
 
-It works like a folder tree you type through. Type `fea` and only the `feature/` folder is
+With nothing typed it shows Favourites, then Recent (the branch you are on and the last three
+you switched from), then your folders. It works like a folder tree you type through. Type `fea` and only the `feature/` folder is
 left. Press Enter, or type the slash, to go inside. A word that is not a folder at this level
 finds every branch with that word in its name. While you search, the most recently updated
 branch comes first.

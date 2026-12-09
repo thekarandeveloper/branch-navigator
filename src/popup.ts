@@ -238,6 +238,16 @@ function showPopupOnce(host: Host, favs: Favorites, repos: Repo[], repo: Repo, s
         rows.push({ ...separator('Favourites'), alwaysShow: true });
         for (const b of favourites) { rows.push({ ...branchRow(repo, b, favs), alwaysShow: true }); }
       }
+
+      // The branch you are on, then the ones you last switched from: four at most.
+      const recent = [current, ...repo.recent.map(n => repo.locals.find(b => b.name === n))]
+        .filter((b, i, all): b is Branch => !!b && all.indexOf(b) === i)
+        .slice(0, 4);
+      if (recent.length) {
+        rows.push({ ...separator('Recent'), alwaysShow: true });
+        for (const b of recent) { rows.push({ ...branchRow(repo, b, favs), alwaysShow: true }); }
+        rows.push({ ...separator('Branches'), alwaysShow: true });
+      }
     } else if (base) {
       // Inside a folder: one row to climb back out.
       const parent = base.slice(0, base.slice(0, -1).lastIndexOf('/') + 1);
@@ -251,7 +261,8 @@ function showPopupOnce(host: Host, favs: Favorites, repos: Repo[], repo: Repo, s
     const { folders, leaves, deep } = levelOf(merged, typed);
     const found = folders.length + leaves.length + deep.length > 0;
     if (found) {
-      if (rows.length && !rows[rows.length - 1].folder) { rows.push({ ...separator(''), alwaysShow: true }); }
+      const last = rows[rows.length - 1];
+      if (last && last.kind !== vscode.QuickPickItemKind.Separator) { rows.push({ ...separator(''), alwaysShow: true }); }
 
       for (const f of folders) {
         rows.push({

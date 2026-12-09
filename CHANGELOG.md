@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.8
+- The branches popup has Recent too: the branch you are on and the last three you switched from, above the folders.
+
 ## 0.5.7
 - Recent is back in the sidebar: the branch you are on and the last three you switched from.
 
