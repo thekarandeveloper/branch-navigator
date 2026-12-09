@@ -65,7 +65,7 @@ async function blockedByOperation(repo: Repo): Promise<boolean> {
  * Checkout the way the IDE does it: try it plainly, and only when local changes
  * are in the way offer to park them (smart checkout) or throw them away (force).
  */
-export async function checkout(host: Host, repo: Repo, branch: Branch): Promise<void> {
+async function checkoutNow(host: Host, repo: Repo, branch: Branch): Promise<void> {
   if (branch.kind === 'local' && branch.current) { return; }
   if (await blockedByOperation(repo)) { return; }
 
@@ -151,7 +151,7 @@ export interface CreateOptions {
   checkoutAfter: boolean;
 }
 
-export async function createBranch(host: Host, repo: Repo, options: CreateOptions): Promise<boolean> {
+async function createBranchNow(host: Host, repo: Repo, options: CreateOptions): Promise<boolean> {
   const { name, base, checkoutAfter } = options;
   if (isProtected(name, repo.root)) {
     void vscode.window.showErrorMessage(`"${name}" is a protected branch and was not created.`);
@@ -195,11 +195,8 @@ export async function createBranch(host: Host, repo: Repo, options: CreateOption
     return true;
   });
 
+  // One refresh at the end: the status bar moves from the old branch to the new one in a single step.
   await host.refresh(repo.root);
-  if (made) {
-    void vscode.window.setStatusBarMessage(
-      checkoutAfter ? `$(check) ${repo.label} is now on ${name}` : `$(check) Created ${name}`, 4000);
-  }
   return !!made;
 }
 
@@ -582,6 +579,8 @@ export async function doctor(host: Host): Promise<void> {
 
 /* ------------------------------------------------- the busy-tracked versions */
 
+export const createBranch = (host: Host, repo: Repo, options: CreateOptions) => whileBusy([repo.root], () => createBranchNow(host, repo, options));
+export const checkout = (host: Host, repo: Repo, branch: Branch) => whileBusy([repo.root], () => checkoutNow(host, repo, branch));
 export const update = (host: Host, repo: Repo, branch: Branch) => whileBusy([repo.root], () => updateNow(host, repo, branch));
 export const push = (host: Host, repo: Repo, branch?: Branch) => whileBusy([repo.root], () => pushNow(host, repo, branch));
 export const sync = (host: Host, repo: Repo) => whileBusy([repo.root], () => syncNow(host, repo));

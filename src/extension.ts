@@ -60,13 +60,20 @@ const pending = new Set<string>();
 let fullReload = false;
 function schedule(root?: string) {
   if (root) { pending.add(root); } else { fullReload = true; }
+  flush();
+}
+
+/** Run whatever is waiting, a moment from now. */
+function flush() {
   if (timer) { clearTimeout(timer); }
   timer = setTimeout(async () => {
-    const roots = [...pending];
-    const all = fullReload;
-    pending.clear();
-    fullReload = false;
-    if (all) { await reload(); return; }
+    // A repository in the middle of a checkout or create is left alone: git moves through
+    // half-done states (new HEAD, upstream still set), and drawing each one makes the status
+    // bar jump. The operation refreshes once when it is done.
+    const roots = [...pending].filter(r => !actions.isBusy(r));
+    for (const r of roots) { pending.delete(r); }
+    const all = fullReload && !repos.some(r => actions.isBusy(r.root));
+    if (all) { fullReload = false; pending.clear(); await reload(); return; }
     for (const r of roots) { await reload(r); }
   }, 350);
 }
@@ -189,7 +196,7 @@ function updateStatus() {
       ? ` ${current.behind}$(arrow-down) ${current.ahead}$(arrow-up)`
       : '';
     syncItem.text = `$(sync~spin)${counts}`;
-    syncItem.tooltip = `Talking to ${repo.remotes[0] ?? 'the remote'}...`;
+    syncItem.tooltip = 'Working...';
     syncItem.command = undefined;
   } else if (!current?.upstream || current.gone) {
     syncItem.text = '$(cloud-upload)';
@@ -372,7 +379,10 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
-    actions.onDidChangeBusy(() => updateStatus()),
+    actions.onDidChangeBusy(() => {
+      updateStatus();
+      if (pending.size || fullReload) { flush(); }
+    }),
     // Switching editors decides the repository first; a hand pick gives way to it.
     vscode.window.onDidChangeActiveTextEditor(() => {
       picked = undefined;

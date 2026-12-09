@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.9
+- Creating or checking out a branch is one smooth step in the status bar: the sync icon spins while git works, then the branch name changes once. No second "now on" message beside it, and no redraw for each half-done git state.
+
 ## 0.5.8
 - The branches popup has Recent too: the branch you are on and the last three you switched from, above the folders.
 
