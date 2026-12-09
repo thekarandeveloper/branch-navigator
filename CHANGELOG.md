@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.2
+- Create New Branch is one list: the create row, then Local and remote folders together, then branches that already match (picking one checks it out). The Checkout, Create from and Repository rows are gone.
+
 ## 0.5.1
 - The popup shows Local and remote as one list. Folder counts cover both, a local branch says `local`, and a remote-only branch names its remote.
 

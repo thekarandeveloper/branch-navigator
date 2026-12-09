@@ -453,58 +453,39 @@ export async function branchActions(
 /* -------------------------------------------------- create new branch dialog */
 
 interface CreateRow extends vscode.QuickPickItem {
-  action: 'create' | 'toggleCheckout' | 'pickBase' | 'pickRepo' | 'folder' | 'none';
+  action: 'create' | 'folder' | 'checkout' | 'none';
   value?: string;
+  branch?: Branch;
 }
 
 /**
- * The Create New Branch dialog. While a name is being typed it offers the folders
- * this project already uses, one level at a time, and says nothing about a name that
- * is only half written. The tick, the base and the repository sit underneath.
+ * The Create New Branch dialog, kept to one list. Type a name and the top row creates it.
+ * Below it, Local and remote merged: folders when the text walks into one ("feature/"),
+ * and the branches that already match, so picking one simply checks it out instead.
+ * The base is the project's default branch (or the branch it was opened from), and the
+ * new branch is checked out unless branchNavigator.checkoutOnCreate says otherwise.
  */
 export async function newBranchDialog(host: Host, startRepo: Repo, startBase?: string): Promise<void> {
-  const repos = host.repos();
-  let repo = startRepo;
-  let base = startBase ?? defaultBaseRef(repo);
-  let checkoutAfter = cfg(repo.root).get<boolean>('checkoutOnCreate') ?? true;
+  const repo = startRepo;
+  const base = startBase ?? defaultBaseRef(repo);
+  const checkoutAfter = cfg(repo.root).get<boolean>('checkoutOnCreate') ?? true;
+  const merged = mergeBranches(repo.locals, (cfg(repo.root).get<boolean>('showRemoteBranches') ?? true) ? repo.remoteBranches : []);
   let reason: string | undefined;
   let name = '';
 
   const qp = vscode.window.createQuickPick<CreateRow>();
-  qp.placeholder = 'New branch name';
+  qp.placeholder = 'New branch name, a slash makes a folder';
   qp.matchOnDescription = false;
   qp.matchOnDetail = false;
-  qp.title = startBase ? `Create New Branch From "${startBase}"` : 'Create New Branch';
+  (qp as any).sortByLabel = false;
+  const where = host.repos().length > 1 ? ` in ${repo.label}` : '';
+  qp.title = startBase ? `New Branch from ${startBase}${where}` : `Create New Branch${where}`;
 
-  const folderRows = (branches: { name: string }[], heading: string, rows: CreateRow[]) => {
-    const folders = foldersAt(branches, name);
-    if (!folders.length) { return; }
-    rows.push({ label: heading, kind: vscode.QuickPickItemKind.Separator, alwaysShow: true, action: 'none' });
-    for (const folder of folders.slice(0, 12)) {
-      rows.push({
-        label: `$(folder) ${folder.prefix}`,
-        description: `${folder.count}`,
-        alwaysShow: true, action: 'folder', value: folder.prefix
-      });
-    }
-  };
-
-  const render = (resetActive = true) => {
+  const render = () => {
     const rows: CreateRow[] = [];
-    const halfTyped = isHalfTyped(name);
 
-    if (!name) {
-      rows.push({
-        label: '$(add) Create branch',
-        description: 'a slash makes a folder',
-        alwaysShow: true, action: 'none'
-      });
-    } else if (halfTyped) {
-      rows.push({
-        label: `$(add) ${name}`,
-        description: 'keep typing',
-        alwaysShow: true, action: 'none'
-      });
+    if (!name || isHalfTyped(name)) {
+      rows.push({ label: `$(add) ${name || 'New branch'}`, description: `from ${base}`, alwaysShow: true, action: 'none' });
     } else {
       rows.push({
         label: reason ? `$(circle-slash) ${name}` : `$(add) Create "${name}"`,
@@ -513,43 +494,38 @@ export async function newBranchDialog(host: Host, startRepo: Repo, startBase?: s
       });
     }
 
-    folderRows(repo.locals, 'Local', rows);
-    for (const remote of repo.remotes) {
-      folderRows(repo.remoteBranches.filter(b => b.remote === remote), remote, rows);
+    const { base: typedBase } = splitTyped(name);
+    const { folders, leaves, deep } = levelOf(merged, name);
+    const matches = name ? [...leaves.map(b => ({ b, shown: b.name.slice(typedBase.length) })), ...deep.map(b => ({ b, shown: b.name }))] : [];
+
+    if (folders.length || matches.length) { rows.push({ label: '', kind: vscode.QuickPickItemKind.Separator, alwaysShow: true, action: 'none' }); }
+    for (const f of folders.slice(0, 15)) {
+      rows.push({ label: `$(folder) ${f.prefix.slice(typedBase.length)}`, description: `${f.count}`, alwaysShow: true, action: 'folder', value: f.prefix });
+    }
+    for (const { b, shown } of matches.slice(0, 15)) {
+      const icon = b.kind === 'remote' ? 'cloud' : b.current ? 'check' : 'git-branch';
+      rows.push({ label: `$(${icon}) ${shown}`, description: markers(repo, b), alwaysShow: true, action: 'checkout', branch: b });
     }
 
-    rows.push({ label: 'Options', kind: vscode.QuickPickItemKind.Separator, alwaysShow: true, action: 'none' });
-    rows.push({
-      label: `${checkoutAfter ? '$(check)' : '$(blank)'} Checkout branch`,
-      alwaysShow: true, action: 'toggleCheckout'
-    });
-    rows.push({ label: `$(git-branch) Create from: ${base}`, alwaysShow: true, action: 'pickBase' });
-    if (repos.length > 1) {
-      rows.push({ label: `$(repo) Repository: ${repo.label}`, alwaysShow: true, action: 'pickRepo' });
-    }
-
-    const keep = resetActive ? 0 : Math.max(0, qp.items.indexOf(qp.activeItems[0]));
     qp.items = rows;
-    qp.activeItems = [rows[Math.min(keep, rows.length - 1)]];
+    qp.activeItems = [rows[0]];
   };
 
   let token = 0;
-  const revalidate = async (resetActive = true) => {
+  const revalidate = async () => {
     const mine = ++token;
     name = qp.value.trim();
     const message = name && !isHalfTyped(name) ? await validate(name, repo) : undefined;
     if (mine !== token) { return; }
     reason = message;
-    render(resetActive);
+    render();
   };
 
   qp.onDidChangeValue(() => void revalidate());
 
-  let suspended = false;
   qp.onDidAccept(async () => {
     const picked = qp.selectedItems[0];
     if (!picked) { return; }
-
     switch (picked.action) {
       case 'none':
         return;
@@ -557,45 +533,20 @@ export async function newBranchDialog(host: Host, startRepo: Repo, startBase?: s
         qp.hide();
         await actions.createBranch(host, repo, { name, base, checkoutAfter });
         return;
-      case 'toggleCheckout':
-        checkoutAfter = !checkoutAfter;
-        render(false);
-        return;
       case 'folder':
         qp.value = picked.value!;
         await revalidate();
         return;
-      case 'pickBase': {
-        suspended = true;
+      case 'checkout':
         qp.hide();
-        const next = await pickBase(repo, base);
-        if (next) { base = next; }
-        suspended = false;
-        qp.show();
-        render(false);
+        if (!picked.branch!.current) { await actions.checkout(host, repo, picked.branch!); }
         return;
-      }
-      case 'pickRepo': {
-        suspended = true;
-        qp.hide();
-        const next = await pickRepo(repos, repo);
-        if (next) { repo = next; base = defaultBaseRef(repo); }
-        suspended = false;
-        qp.show();
-        await revalidate();
-        return;
-      }
     }
   });
 
   render();
   await new Promise<void>(resolve => {
-    qp.onDidHide(() => {
-      // A nested picker hides this one on purpose; only a real dismissal ends it.
-      if (suspended) { return; }
-      qp.dispose();
-      resolve();
-    });
+    qp.onDidHide(() => { qp.dispose(); resolve(); });
     qp.show();
   });
 }
@@ -603,32 +554,6 @@ export async function newBranchDialog(host: Host, startRepo: Repo, startBase?: s
 function defaultBaseRef(repo: Repo): string {
   const onRemote = repo.remoteBranches.find(b => b.name === repo.defaultBase);
   return onRemote ? onRemote.ref : repo.defaultBase;
-}
-
-async function pickBase(repo: Repo, current: string): Promise<string | undefined> {
-  const rows: (vscode.QuickPickItem & { ref?: string })[] = [];
-  const preferred = defaultBaseRef(repo);
-
-  rows.push({ label: `$(star-full) ${preferred}`, description: 'the branch this project starts from', ref: preferred });
-  if (repo.head && repo.head !== preferred) {
-    rows.push({ label: `$(check) ${repo.head}`, description: 'the branch you are on', ref: repo.head });
-  }
-  rows.push({ label: 'Local', kind: vscode.QuickPickItemKind.Separator });
-  for (const b of [...repo.locals].sort((a, b) => a.name.localeCompare(b.name))) {
-    if (b.ref === preferred || b.name === repo.head) { continue; }
-    rows.push({ label: `$(git-branch) ${b.name}`, ref: b.name });
-  }
-  rows.push({ label: 'Remote', kind: vscode.QuickPickItemKind.Separator });
-  for (const b of [...repo.remoteBranches].sort((a, b) => a.ref.localeCompare(b.ref))) {
-    if (b.ref === preferred) { continue; }
-    rows.push({ label: `$(cloud) ${b.ref}`, ref: b.ref });
-  }
-
-  const picked = await vscode.window.showQuickPick(rows.filter(r => r.ref || r.kind === vscode.QuickPickItemKind.Separator), {
-    title: 'Create From',
-    placeHolder: `Currently ${current}`
-  });
-  return picked?.ref;
 }
 
 async function pickRepo(repos: Repo[], current: Repo, title = 'Repository'): Promise<Repo | undefined> {

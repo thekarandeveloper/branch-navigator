@@ -55,11 +55,15 @@ said plainly).
 
 ## Creating a branch
 
-New Branch lists the folders your project already uses, so a new branch lands next to its
-siblings. Type to narrow them down one level at a time.
+One list, nothing else to set. Type a name and the top row creates it from the project's
+default branch (or from the branch you opened it on, with **＋**), then checks it out.
+
+Below it, Local and remote together: type a slash and you walk into that folder, so a new
+branch lands next to its siblings. If what you type already matches branches, they are listed
+too, and picking one simply checks it out.
 
 A half-written name, one ending in a slash or a dash, is left alone. Once the name is complete
-and git would refuse it, the dialog says why in a few words and creates nothing.
+and git would refuse it, the top row says why in a few words and creates nothing.
 
 ## Why a new branch will not spoil your remote
 
