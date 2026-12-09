@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import * as actions from './actions';
 import { ContentProvider, SCHEME } from './content';
 import { Favorites } from './favorites';
-import { log } from './git';
+import { git, log } from './git';
 import { PullRequest, cachedPullRequest, findPullRequest, relationSentence, stateWord } from './pr';
 import { validate } from './names';
 import { branchActions, branchesPopup, newBranchDialog } from './popup';
@@ -43,6 +43,9 @@ async function reload(root?: string): Promise<void> {
     }
   }
   const found = await discover();
+  for (const root of adopted) {
+    if (!found.some(f => f.root === root)) { found.push({ root, label: path.basename(root) }); }
+  }
   repos = await Promise.all(found.map(f => readRepo(f.root, f.label)));
   for (const repo of repos) { await favs.prune(repo.root, new Set(repo.locals.map(b => b.name))); }
   updateStatus();
@@ -84,6 +87,29 @@ function rewatch() {
 function repoContaining(file: string): Repo | undefined {
   const inside = repos.filter(r => file === r.root || file.startsWith(r.root + path.sep));
   return inside.sort((a, b) => b.root.length - a.root.length)[0];
+}
+
+/** Each folder's git top level, asked once: "" when the folder is in no repository. */
+const topLevels = new Map<string, string>();
+/** Repositories found this way, kept across a full rescan. */
+const adopted = new Set<string>();
+
+/**
+ * Make sure the repository of an opened file is known, even when VS Code's git panel never
+ * picked it up: a file from outside the workspace, or a repository nested inside another.
+ */
+async function adoptRepoOf(file: string): Promise<void> {
+  const dir = path.dirname(file);
+  let top = topLevels.get(dir);
+  if (top === undefined) {
+    top = (await git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true })).stdout.trim();
+    topLevels.set(dir, top);
+  }
+  if (!top || repos.some(r => r.root === top)) { return; }
+  adopted.add(top);
+  repos.push(await readRepo(top, path.basename(top)));
+  rewatch();
+  updateStatus();
 }
 
 /** Folders whose churn says nothing about where you are working. */
@@ -348,7 +374,12 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     actions.onDidChangeBusy(() => updateStatus()),
     // Switching editors decides the repository first; a hand pick gives way to it.
-    vscode.window.onDidChangeActiveTextEditor(() => { picked = undefined; updateStatus(); }),
+    vscode.window.onDidChangeActiveTextEditor(() => {
+      picked = undefined;
+      updateStatus();
+      const file = activeFile();
+      if (file) { void adoptRepoOf(file).catch(() => undefined); }
+    }),
     vscode.workspace.onDidChangeTextDocument(e => {
       if (e.document.uri.scheme === 'file' && e.contentChanges.length) { touch(e.document.uri.fsPath); }
     }),
@@ -370,6 +401,8 @@ export async function activate(context: vscode.ExtensionContext) {
   } catch { /* the scan covers us */ }
 
   await reload();
+  const opened = activeFile();
+  if (opened) { void adoptRepoOf(opened).catch(() => undefined); }
 }
 
 export function deactivate() {

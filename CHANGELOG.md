@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.6
+- Opening a file from a repository VS Code's git panel never picked up (outside the workspace, or nested in another) now switches the status bar to it.
+- No more "Channel has been closed" error when the extension restarts mid git call.
+
 ## 0.5.5
 - The status bar and popup follow the repository of the file in the active editor first; with no file open, the repository a file last changed in.
 

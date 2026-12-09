@@ -9,10 +9,15 @@ export class GitError extends Error {
 
 export const log = vscode.window.createOutputChannel('Branch Navigator', { log: true });
 
+/** Write to the output channel, quietly doing nothing once it is closed (the extension is restarting). */
+function note(line: string) {
+  try { log.appendLine(line); } catch { /* channel closed */ }
+}
+
 /** Run git in a repository. No shell, so a branch name is never re-parsed. */
 export function git(cwd: string, args: string[], opts: { allowFail?: boolean } = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
-    log.appendLine(`$ git ${args.join(' ')}   (${cwd})`);
+    note(`$ git ${args.join(' ')}   (${cwd})`);
     execFile('git', args, {
       cwd, maxBuffer: 32 * 1024 * 1024,
       env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' }
@@ -20,7 +25,7 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean } =
       const code = err && typeof (err as any).code === 'number' ? (err as any).code : err ? 1 : 0;
       const result: GitResult = { stdout: stdout.toString(), stderr: stderr.toString(), code };
       if (code !== 0) {
-        log.appendLine(`  exit ${code}: ${result.stderr.trim()}`);
+        note(`  exit ${code}: ${result.stderr.trim()}`);
         if (!opts.allowFail) { return reject(new GitError(result.stderr.trim() || `git ${args[0]} failed`, result)); }
       }
       resolve(result);
