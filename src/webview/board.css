@@ -93,7 +93,7 @@ header { margin: 2px 0 8px; }
 .sec-title.plain { margin-top: 12px; justify-content: space-between; text-transform: none; letter-spacing: 0; font-weight: 500; }
 
 /* Breadcrumb */
-.crumbs { display: flex; align-items: center; gap: 2px; margin-top: 10px; flex-wrap: wrap; }
+.crumbs { display: flex; align-items: center; gap: 2px; margin: -2px 0 6px; flex-wrap: wrap; }
 .crumbs .ib { margin-left: -4px; margin-right: 2px; }
 .crumb { padding: 2px 5px; border-radius: 4px; color: var(--muted); }
 .crumb:hover { background: var(--hover); color: var(--fg); }

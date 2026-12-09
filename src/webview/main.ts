@@ -130,9 +130,10 @@ function repoBody(r: BoardRepo): string {
     if (pinned.length) { out += section('Pinned', I.star, pinned.map(b => rowHtml(b, b.n)).join('')); }
   }
 
+  let crumbs = '';
   if (!atRoot) {
     const parts = ['All', ...path];
-    out += `<nav class="crumbs"><button class="ib" data-up="1" title="Back">${I.up}</button>${parts.map((p, i) =>
+    crumbs = `<nav class="crumbs"><button class="ib" data-up="1" title="Back">${I.up}</button>${parts.map((p, i) =>
       i === parts.length - 1 ? `<span class="crumb last">${esc(p)}</span>`
         : `<button class="crumb" data-depth="${i}">${esc(p)}</button><span class="sep">${I.chev}</span>`).join('')}</nav>`;
   }
@@ -147,9 +148,9 @@ function repoBody(r: BoardRepo): string {
         <span class="tcount">${f.count}</span>
         <span class="go">${I.chev}</span>
       </button>`).join('');
-    // One list: folders first, then the branches sitting at this level.
-    out += section('Branches', I.branch, `<div class="grid">${folderCards}${leaves.map(b => rowHtml(b, b.n.split('/').pop()!)).join('')}</div>`, total);
-  } else { out += '<div class="empty small">No branches.</div>'; }
+    // The heading, then where you are, then one list: folders first, then the branches here.
+    out += section('Branches', I.branch, `${crumbs}<div class="grid">${folderCards}${leaves.map(b => rowHtml(b, b.n.split('/').pop()!)).join('')}</div>`, total);
+  } else { out += section('Branches', I.branch, `${crumbs}<div class="empty small">No branches.</div>`, 0); }
   return out;
 }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+- In the sidebar the Branches heading comes first, with the breadcrumb under it.
+- README screenshot updated.
+
 ## 0.5.3
 - The sidebar drops the Local and remote tabs and shows one merged list, like the popup. Each branch says `local` or names its remote.
 
