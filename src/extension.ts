@@ -1,0 +1,363 @@
+import * as path from 'path';
+import * as vscode from 'vscode';
+import * as actions from './actions';
+import { ContentProvider, SCHEME } from './content';
+import { Favorites } from './favorites';
+import { log } from './git';
+import { PullRequest, cachedPullRequest, findPullRequest, relationSentence, stateWord } from './pr';
+import { validate } from './names';
+import { branchActions, branchesPopup, newBranchDialog } from './popup';
+import { Repo, discover, readRepo } from './repo';
+import { BranchNavigator } from './board';
+import type { Branch } from './repo';
+
+/** What a command receives when it is run on a branch or a repository. */
+type BranchNode = { t: 'branch'; repo: Repo; branch: Branch };
+type Node = BranchNode | { t: 'repo'; repo: Repo };
+
+let repos: Repo[] = [];
+let board: BranchNavigator | undefined;
+let favs: Favorites;
+let branchItem: vscode.StatusBarItem;
+let syncItem: vscode.StatusBarItem;
+let prItem: vscode.StatusBarItem;
+/** The pull request the status bar is showing, so a click opens the right one. */
+let shownPr: PullRequest | undefined;
+let timer: NodeJS.Timeout | undefined;
+/** The repository a file last changed in: typed, saved, opened, or written to disk by anything. */
+let lastTouched: string | undefined;
+const watchers: vscode.FileSystemWatcher[] = [];
+
+const config = () => vscode.workspace.getConfiguration('branchNavigator');
+
+async function reload(root?: string): Promise<void> {
+  if (root) {
+    const at = repos.findIndex(r => r.root === root);
+    if (at >= 0) {
+      repos[at] = await readRepo(root, repos[at].label);
+      await favs.prune(root, new Set(repos[at].locals.map(b => b.name)));
+      updateStatus();
+      return;
+    }
+  }
+  const found = await discover();
+  repos = await Promise.all(found.map(f => readRepo(f.root, f.label)));
+  for (const repo of repos) { await favs.prune(repo.root, new Set(repo.locals.map(b => b.name))); }
+  updateStatus();
+  rewatch();
+}
+
+/**
+ * Coalesce bursts of changes. Each repository that changed is remembered, so a
+ * change in one is never dropped because another changed a moment later.
+ */
+const pending = new Set<string>();
+let fullReload = false;
+function schedule(root?: string) {
+  if (root) { pending.add(root); } else { fullReload = true; }
+  if (timer) { clearTimeout(timer); }
+  timer = setTimeout(async () => {
+    const roots = [...pending];
+    const all = fullReload;
+    pending.clear();
+    fullReload = false;
+    if (all) { await reload(); return; }
+    for (const r of roots) { await reload(r); }
+  }, 350);
+}
+
+function rewatch() {
+  while (watchers.length) { watchers.pop()?.dispose(); }
+  for (const repo of repos) {
+    const w = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(vscode.Uri.file(path.join(repo.root, '.git')),
+        '{HEAD,ORIG_HEAD,packed-refs,MERGE_HEAD,REBASE_HEAD,CHERRY_PICK_HEAD,index,refs/**}')
+    );
+    const hit = () => schedule(repo.root);
+    w.onDidChange(hit); w.onDidCreate(hit); w.onDidDelete(hit);
+    watchers.push(w);
+  }
+}
+
+function repoContaining(file: string): Repo | undefined {
+  const inside = repos.filter(r => file === r.root || file.startsWith(r.root + path.sep));
+  return inside.sort((a, b) => b.root.length - a.root.length)[0];
+}
+
+/** Folders whose churn says nothing about where you are working. */
+const NOISE = /[\\/](\.git|node_modules|\.gradle|build|DerivedData|out|dist|\.next|\.build|Pods|\.idea|\.vscode)([\\/]|$)/;
+
+function touch(file: string) {
+  if (NOISE.test(file)) { return; }
+  const repo = repoContaining(file);
+  if (!repo) { return; }
+  const moved = lastTouched !== repo.root;
+  lastTouched = repo.root;
+  if (moved) { updateStatus(); }
+}
+
+/**
+ * The repository to show: the one a file last changed in this session. Before
+ * anything has changed, the one whose uncommitted files were written most
+ * recently, then the open editor's, then the first.
+ */
+function activeRepo(): Repo | undefined {
+  const touched = repos.find(r => r.root === lastTouched);
+  if (touched) { return touched; }
+
+  const newest = [...repos].sort((a, b) => b.lastChange - a.lastChange)[0];
+  if (newest?.lastChange) { return newest; }
+
+  const file = vscode.window.activeTextEditor?.document.uri.fsPath;
+  return (file && repoContaining(file)) || repos[0];
+}
+
+/** The same two items VS Code's own git extension shows, reading the same way. */
+function updateStatus() {
+  const on = config().get<boolean>('statusBar');
+  const repo = activeRepo();
+  board?.refresh();
+  if (!on || !repo) { branchItem.hide(); syncItem.hide(); prItem.hide(); return; }
+  updatePrItem(repo);
+
+  const prefix = repos.length > 1 ? `${repo.label}: ` : '';
+  const changed = repo.dirty + repo.staged + repo.conflicts > 0;
+  const operation = repo.operation ? ` (${repo.operation.replace(/^./, c => c.toUpperCase())})` : '';
+
+  branchItem.text = repo.head
+    ? `$(git-branch) ${prefix}${repo.head}${changed ? '*' : ''}${operation}`
+    : `$(git-commit) ${prefix}${repo.detachedAt ?? 'detached'}${changed ? '*' : ''}${operation}`;
+
+  const branchTip = new vscode.MarkdownString(undefined, true);
+  branchTip.appendMarkdown(`**${repo.label}** on \`${repo.head ?? 'a detached HEAD'}\`\n\n`);
+  if (changed) { branchTip.appendMarkdown(`${repo.dirty + repo.staged} uncommitted, ${repo.conflicts} conflicted\n\n`); }
+  if (repos.length > 1) {
+    for (const r of repos) {
+      branchTip.appendMarkdown(`${r === repo ? '$(circle-filled)' : '$(circle-outline)'} \`${r.label}\` on \`${r.head ?? 'a detached HEAD'}\`\n\n`);
+    }
+  }
+  branchItem.tooltip = branchTip;
+  branchItem.show();
+
+  const current = repo.locals.find(b => b.current);
+  if (!repo.head || !repo.remotes.length) { syncItem.hide(); return; }
+
+  if (actions.isBusy(repo.root)) {
+    // The same spinning arrows VS Code shows while it syncs; no second click meanwhile.
+    const counts = current?.upstream && (current.ahead || current.behind)
+      ? ` ${current.behind}$(arrow-down) ${current.ahead}$(arrow-up)`
+      : '';
+    syncItem.text = `$(sync~spin)${counts}`;
+    syncItem.tooltip = `Talking to ${repo.remotes[0] ?? 'the remote'}...`;
+    syncItem.command = undefined;
+  } else if (!current?.upstream || current.gone) {
+    syncItem.text = '$(cloud-upload)';
+    syncItem.tooltip = current?.gone
+      ? `${repo.head} tracked a branch that is gone from the remote. Publish it again.`
+      : 'Publish Branch';
+    syncItem.command = 'branchNavigator.publishCurrent';
+  } else {
+    const counts = current.ahead || current.behind
+      ? ` ${current.behind}$(arrow-down) ${current.ahead}$(arrow-up)`
+      : '';
+    syncItem.text = `$(sync)${counts}`;
+    syncItem.tooltip = `${repo.head} tracks ${current.upstream}. Pull then push.`;
+    syncItem.command = 'branchNavigator.sync';
+  }
+  syncItem.show();
+}
+
+/** The GitHub icon beside the sync arrows, shown only when the branch has a pull request. */
+function updatePrItem(repo: Repo) {
+  const head = repo.head;
+  if (!head) { prItem.hide(); shownPr = undefined; return; }
+
+  const pr = cachedPullRequest(repo.root, head);
+  if (pr) {
+    shownPr = pr;
+    prItem.text = pr.relation === 'older' ? `$(github) #${pr.number} (older)` : `$(github) #${pr.number}`;
+    const tip = new vscode.MarkdownString(undefined, true);
+    const esc = (t: string) => t.replace(/[\\`*_[\]]/g, '\\$&');
+    tip.appendMarkdown(`**#${pr.number}** \u00b7 ${stateWord(pr)} \u00b7 from \`${pr.headRefName}\` into \`${pr.baseRefName}\`\n\n${esc(pr.title)}\n\n${esc(relationSentence(pr, head))}\n\n*Click to open on GitHub*`);
+    prItem.tooltip = tip;
+    prItem.show();
+  } else {
+    prItem.hide();
+    shownPr = undefined;
+  }
+
+  // Ask GitHub in the background; redraw only if the answer changes what is shown.
+  void findPullRequest(repo.root, head).then(found => {
+    const still = activeRepo();
+    if (still?.root !== repo.root || still.head !== head) { return; }
+    if (found?.number !== shownPr?.number || found?.state !== shownPr?.state || found?.relation !== shownPr?.relation) { updatePrItem(still); board?.refresh(); }
+  });
+}
+
+function nodeOf(arg: unknown): Node | undefined {
+  return arg && typeof arg === 'object' && 't' in (arg as any) ? arg as Node : undefined;
+}
+
+function repoOf(arg: unknown): Repo | undefined {
+  return nodeOf(arg)?.repo ?? activeRepo();
+}
+
+function branchOf(arg: unknown): BranchNode | undefined {
+  const node = nodeOf(arg);
+  return node?.t === 'branch' ? node : undefined;
+}
+
+/** Files written to disk by anything, a terminal, a build or another tool, count as touching that repository. */
+function workspaceWatcher(): vscode.Disposable {
+  const w = vscode.workspace.createFileSystemWatcher('**/*');
+  const hit = (uri: vscode.Uri) => {
+    if (NOISE.test(uri.fsPath)) { return; }
+    touch(uri.fsPath);
+    const repo = repoContaining(uri.fsPath);
+    if (repo) { schedule(repo.root); }
+  };
+  w.onDidChange(hit); w.onDidCreate(hit); w.onDidDelete(hit);
+  return w;
+}
+
+export async function activate(context: vscode.ExtensionContext) {
+  favs = new Favorites(context.workspaceState);
+  const content = new ContentProvider();
+  context.subscriptions.push(log, vscode.workspace.registerTextDocumentContentProvider(SCHEME, content));
+
+  branchItem = vscode.window.createStatusBarItem('branchNavigator.branch', vscode.StatusBarAlignment.Left, 1000);
+  branchItem.name = 'Branch Navigator: Branch';
+  branchItem.command = 'branchNavigator.branchesPopup';
+  // Priorities a hair apart, so no other extension's item can land between the three.
+  syncItem = vscode.window.createStatusBarItem('branchNavigator.sync', vscode.StatusBarAlignment.Left, 999.99);
+  syncItem.name = 'Branch Navigator: Sync';
+  prItem = vscode.window.createStatusBarItem('branchNavigator.pr', vscode.StatusBarAlignment.Left, 999.98);
+  prItem.name = 'Branch Navigator: Pull Request';
+  prItem.command = 'branchNavigator.openPullRequest';
+  context.subscriptions.push(branchItem, syncItem, prItem);
+
+  const host: actions.Host = { repos: () => repos, refresh: reload, content };
+
+  board = new BranchNavigator(context.extensionUri, {
+    host, favs,
+    active: activeRepo,
+    choose: root => { lastTouched = root; updateStatus(); },
+    menu: (repo, branch) => branchActions(host, favs, repo, branch),
+    newBranch: (repo, from) => newBranchDialog(host, repo, from)
+  });
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(BranchNavigator.id, board, { webviewOptions: { retainContextWhenHidden: true } }),
+    favs.onDidChange(() => board?.refresh())
+  );
+
+  const onBranch = (arg: unknown, run: (repo: Repo, node: BranchNode) => unknown) => {
+    const node = branchOf(arg);
+    if (!node) { return; }
+    const live = repos.find(r => r.root === node.repo.root) ?? node.repo;
+    return run(live, node);
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('branchNavigator.branchesPopup', () =>
+      branchesPopup(host, favs, activeRepo(), chosen => { lastTouched = chosen.root; updateStatus(); })),
+    vscode.commands.registerCommand('branchNavigator.branchMenu', (arg: unknown) =>
+      onBranch(arg, (repo, node) => branchActions(host, favs, repo, node.branch))),
+
+    vscode.commands.registerCommand('branchNavigator.newBranch', (arg: unknown) => {
+      const repo = repoOf(arg);
+      return repo ? newBranchDialog(host, repo) : undefined;
+    }),
+    vscode.commands.registerCommand('branchNavigator.newBranchFrom', (arg: unknown) =>
+      onBranch(arg, (repo, node) => newBranchDialog(host, repo, node.branch.kind === 'remote' ? node.branch.ref : node.branch.name))),
+
+    vscode.commands.registerCommand('branchNavigator.checkout', (arg: unknown) =>
+      onBranch(arg, (repo, node) => actions.checkout(host, repo, node.branch))),
+    vscode.commands.registerCommand('branchNavigator.checkoutAndRebase', (arg: unknown) =>
+      onBranch(arg, (repo, node) => actions.checkoutAndRebase(host, repo, node.branch))),
+    vscode.commands.registerCommand('branchNavigator.compareWithCurrent', (arg: unknown) =>
+      onBranch(arg, (repo, node) => actions.compareWithCurrent(host, repo, node.branch))),
+    vscode.commands.registerCommand('branchNavigator.diffWithWorkingTree', (arg: unknown) =>
+      onBranch(arg, (repo, node) => actions.diffWithWorkingTree(host, repo, node.branch))),
+    vscode.commands.registerCommand('branchNavigator.mergeIntoCurrent', (arg: unknown) =>
+      onBranch(arg, (repo, node) => actions.mergeIntoCurrent(host, repo, node.branch))),
+    vscode.commands.registerCommand('branchNavigator.rebaseCurrentOnto', (arg: unknown) =>
+      onBranch(arg, (repo, node) => actions.rebaseCurrentOnto(host, repo, node.branch))),
+    vscode.commands.registerCommand('branchNavigator.update', (arg: unknown) =>
+      onBranch(arg, (repo, node) => actions.update(host, repo, node.branch))),
+    vscode.commands.registerCommand('branchNavigator.push', (arg: unknown) => {
+      const node = branchOf(arg);
+      const repo = repoOf(arg);
+      return repo ? actions.push(host, repo, node?.branch) : undefined;
+    }),
+    vscode.commands.registerCommand('branchNavigator.rename', (arg: unknown) =>
+      onBranch(arg, (repo, node) => actions.rename(host, repo, node.branch, name => validate(name, repo)))),
+    vscode.commands.registerCommand('branchNavigator.delete', (arg: unknown) =>
+      onBranch(arg, (repo, node) => actions.remove(host, repo, node.branch))),
+
+    vscode.commands.registerCommand('branchNavigator.toggleFavorite', (arg: unknown) =>
+      onBranch(arg, (repo, node) => favs.toggle(repo.root, node.branch.name))),
+    vscode.commands.registerCommand('branchNavigator.unfavorite', (arg: unknown) =>
+      onBranch(arg, (repo, node) => favs.toggle(repo.root, node.branch.name))),
+    vscode.commands.registerCommand('branchNavigator.copyName', async (arg: unknown) => {
+      const node = branchOf(arg);
+      if (!node) { return; }
+      const name = node.branch.kind === 'remote' ? node.branch.ref : node.branch.name;
+      await vscode.env.clipboard.writeText(name);
+      void vscode.window.setStatusBarMessage(`$(check) Copied ${name}`, 2500);
+    }),
+
+    vscode.commands.registerCommand('branchNavigator.fetch', (arg: unknown) => {
+      const repo = repoOf(arg);
+      return repo ? actions.fetch(host, repo) : undefined;
+    }),
+    vscode.commands.registerCommand('branchNavigator.fetchAll', () => actions.fetchAll(host)),
+    vscode.commands.registerCommand('branchNavigator.sync', () => {
+      const repo = activeRepo();
+      return repo ? actions.sync(host, repo) : undefined;
+    }),
+    vscode.commands.registerCommand('branchNavigator.openPullRequest', async () => {
+      if (shownPr) { await vscode.env.openExternal(vscode.Uri.parse(shownPr.url)); }
+    }),
+    vscode.commands.registerCommand('branchNavigator.publishCurrent', () => {
+      const repo = activeRepo();
+      return repo ? actions.push(host, repo) : undefined;
+    }),
+    vscode.commands.registerCommand('branchNavigator.refresh', () => reload()),
+    vscode.commands.registerCommand('branchNavigator.doctor', () => actions.doctor(host)),
+    vscode.commands.registerCommand('branchNavigator.revealRepo', (arg: unknown) => {
+      const repo = repoOf(arg);
+      return repo ? vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(repo.root)) : undefined;
+    })
+  );
+
+  context.subscriptions.push(
+    actions.onDidChangeBusy(() => updateStatus()),
+    vscode.window.onDidChangeActiveTextEditor(e => {
+      if (e?.document.uri.scheme === 'file') { touch(e.document.uri.fsPath); }
+    }),
+    vscode.workspace.onDidChangeTextDocument(e => {
+      if (e.document.uri.scheme === 'file' && e.contentChanges.length) { touch(e.document.uri.fsPath); }
+    }),
+    vscode.workspace.onDidSaveTextDocument(d => { if (d.uri.scheme === 'file') { touch(d.uri.fsPath); } }),
+    workspaceWatcher(),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => schedule()),
+    vscode.workspace.onDidChangeConfiguration(e => {
+      if (e.affectsConfiguration('branchNavigator')) { updateStatus(); }
+    })
+  );
+
+  try {
+    const ext = vscode.extensions.getExtension<any>('vscode.git');
+    if (ext) {
+      const api = (ext.isActive ? ext.exports : await ext.activate()).getAPI(1);
+      api.onDidOpenRepository?.(() => schedule());
+      api.onDidCloseRepository?.(() => schedule());
+    }
+  } catch { /* the scan covers us */ }
+
+  await reload();
+}
+
+export function deactivate() {
+  while (watchers.length) { watchers.pop()?.dispose(); }
+}

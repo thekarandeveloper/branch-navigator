@@ -1,0 +1,10 @@
+.vscode/**
+src/**
+test/**
+node_modules/**
+tsconfig.json
+esbuild.js
+.gitignore
+**/*.map
+media/screenshots/**
+*.vsix

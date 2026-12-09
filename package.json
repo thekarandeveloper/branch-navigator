@@ -1,0 +1,378 @@
+{
+  "name": "branch-navigator",
+  "displayName": "Branch Navigator",
+  "description": "The Android Studio branches popup and Branches pane, for VS Code, across every repository in the workspace.",
+  "version": "0.5.0",
+  "publisher": "thekarandeveloper",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "git",
+    "branch",
+    "branches",
+    "checkout",
+    "new branch",
+    "folders",
+    "multi-root",
+    "monorepo",
+    "multi-repo",
+    "workspace",
+    "upstream",
+    "android studio",
+    "jetbrains"
+  ],
+  "icon": "media/icon.png",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "views": {
+      "branchNavigator": [
+        {
+          "type": "webview",
+          "id": "branchNavigator.branches",
+          "name": "Branches",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "branchNavigator.branchesPopup",
+        "title": "Branches",
+        "category": "Branch Navigator",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "branchNavigator.newBranch",
+        "title": "New Branch...",
+        "category": "Branch Navigator",
+        "icon": "$(add)"
+      },
+      {
+        "command": "branchNavigator.newBranchFrom",
+        "title": "New Branch from Selected...",
+        "category": "Branch Navigator",
+        "icon": "$(add)"
+      },
+      {
+        "command": "branchNavigator.checkout",
+        "title": "Checkout",
+        "category": "Branch Navigator",
+        "icon": "$(check)"
+      },
+      {
+        "command": "branchNavigator.checkoutAndRebase",
+        "title": "Checkout and Rebase onto Current",
+        "category": "Branch Navigator"
+      },
+      {
+        "command": "branchNavigator.compareWithCurrent",
+        "title": "Compare with Current",
+        "category": "Branch Navigator"
+      },
+      {
+        "command": "branchNavigator.diffWithWorkingTree",
+        "title": "Show Diff with Working Tree",
+        "category": "Branch Navigator"
+      },
+      {
+        "command": "branchNavigator.rebaseCurrentOnto",
+        "title": "Rebase Current onto Selected",
+        "category": "Branch Navigator"
+      },
+      {
+        "command": "branchNavigator.mergeIntoCurrent",
+        "title": "Merge into Current",
+        "category": "Branch Navigator"
+      },
+      {
+        "command": "branchNavigator.update",
+        "title": "Update",
+        "category": "Branch Navigator",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "branchNavigator.push",
+        "title": "Push...",
+        "category": "Branch Navigator",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "branchNavigator.rename",
+        "title": "Rename...",
+        "category": "Branch Navigator",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "branchNavigator.delete",
+        "title": "Delete",
+        "category": "Branch Navigator",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "branchNavigator.toggleFavorite",
+        "title": "Favourite",
+        "category": "Branch Navigator",
+        "icon": "$(star-empty)"
+      },
+      {
+        "command": "branchNavigator.unfavorite",
+        "title": "Remove from Favourites",
+        "category": "Branch Navigator",
+        "icon": "$(star-full)"
+      },
+      {
+        "command": "branchNavigator.copyName",
+        "title": "Copy Branch Name",
+        "category": "Branch Navigator"
+      },
+      {
+        "command": "branchNavigator.fetch",
+        "title": "Fetch",
+        "category": "Branch Navigator",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "branchNavigator.fetchAll",
+        "title": "Fetch All Repositories",
+        "category": "Branch Navigator",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "branchNavigator.refresh",
+        "title": "Refresh",
+        "category": "Branch Navigator",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "branchNavigator.revealRepo",
+        "title": "Reveal Repository in Finder",
+        "category": "Branch Navigator"
+      },
+      {
+        "command": "branchNavigator.doctor",
+        "title": "Check Upstream Tracking",
+        "category": "Branch Navigator",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "branchNavigator.branchMenu",
+        "title": "More Actions...",
+        "category": "Branch Navigator",
+        "icon": "$(ellipsis)"
+      },
+      {
+        "command": "branchNavigator.sync",
+        "title": "Sync (Pull then Push)",
+        "category": "Branch Navigator",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "branchNavigator.publishCurrent",
+        "title": "Publish Branch",
+        "category": "Branch Navigator",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "branchNavigator.openPullRequest",
+        "title": "Open Pull Request on GitHub",
+        "category": "Branch Navigator",
+        "icon": "$(github)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "branchNavigator.branchesPopup",
+        "key": "ctrl+shift+`",
+        "mac": "ctrl+shift+`"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "branchNavigator.fetchAll",
+          "when": "view == branchNavigator.branches",
+          "group": "navigation@1"
+        },
+        {
+          "command": "branchNavigator.refresh",
+          "when": "view == branchNavigator.branches",
+          "group": "navigation@2"
+        },
+        {
+          "command": "branchNavigator.doctor",
+          "when": "view == branchNavigator.branches",
+          "group": "1_tools"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "branchNavigator.newBranchFrom",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.checkout",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.checkoutAndRebase",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.compareWithCurrent",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.diffWithWorkingTree",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.rebaseCurrentOnto",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.mergeIntoCurrent",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.update",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.push",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.rename",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.delete",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.toggleFavorite",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.unfavorite",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.copyName",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.revealRepo",
+          "when": "false"
+        },
+        {
+          "command": "branchNavigator.branchMenu",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Branch Navigator",
+      "properties": {
+        "branchNavigator.checkoutOnCreate": {
+          "type": "boolean",
+          "default": true,
+          "description": "Tick the Checkout branch box in the Create New Branch dialog by default."
+        },
+        "branchNavigator.fetchBaseBeforeBranching": {
+          "type": "boolean",
+          "default": true,
+          "description": "Fetch the base branch first, so a new branch never starts from a stale local copy."
+        },
+        "branchNavigator.protectedBranches": {
+          "type": "array",
+          "default": [
+            "main",
+            "master",
+            "develop",
+            "release/*",
+            "production",
+            "prod"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Branches this extension will never create, rename, delete or force push. Glob patterns allowed."
+        },
+        "branchNavigator.showRemoteBranches": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show remote branches in the branches popup."
+        },
+        "branchNavigator.statusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the Branch Navigator item in the status bar."
+        },
+        "branchNavigator.lowercase": {
+          "type": "boolean",
+          "default": false,
+          "description": "Refuse capital letters in a new branch name."
+        },
+        "branchNavigator.maxLength": {
+          "type": "number",
+          "default": 100,
+          "description": "Longest branch name allowed."
+        },
+        "branchNavigator.validationPattern": {
+          "type": "string",
+          "default": "",
+          "description": "Optional regular expression a new branch name must match."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "branchNavigator",
+          "title": "Branch Navigator",
+          "icon": "media/activity.svg"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "esbuild test/run.ts --bundle --platform=node --outfile=test/run.js --alias:vscode=./test/vscode-stub.js --log-level=error && node test/run.js",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.4.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thekarandeveloper/branch-navigator"
+  },
+  "author": {
+    "name": "Karan Kumar"
+  },
+  "bugs": {
+    "url": "https://github.com/thekarandeveloper/branch-navigator/issues"
+  },
+  "homepage": "https://github.com/thekarandeveloper/branch-navigator#readme",
+  "galleryBanner": {
+    "color": "#1f2430",
+    "theme": "dark"
+  },
+  "qna": false,
+  "pricing": "Free"
+}

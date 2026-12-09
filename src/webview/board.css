@@ -1,0 +1,165 @@
+/* Branch Navigator sidebar. Every colour comes from the VS Code theme, so it fits light, dark and high contrast. */
+:root {
+  --fg: var(--vscode-foreground);
+  --muted: var(--vscode-descriptionForeground);
+  --line: var(--vscode-widget-border, color-mix(in srgb, var(--fg) 14%, transparent));
+  --soft-bg: color-mix(in srgb, var(--fg) 5%, transparent);
+  --hover: var(--vscode-list-hoverBackground);
+  --accent: var(--vscode-focusBorder);
+  --radius: 6px;
+  --folder: var(--vscode-charts-blue, #3794ff);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+  color: var(--fg);
+  background: transparent;
+  padding: 8px 10px 16px;
+  user-select: none;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+button:focus-visible, .row:focus-visible, select:focus-visible + * { outline: 1px solid var(--accent); outline-offset: -1px; }
+.i { width: 16px; height: 16px; flex: none; display: block; }
+.grow { flex: 1; }
+.soft { color: var(--muted); }
+.warn { color: var(--vscode-editorWarning-foreground, var(--vscode-charts-orange)); }
+.num { font-variant-numeric: tabular-nums; }
+.count {
+  margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 11px; line-height: 16px;
+  background: var(--soft-bg); color: var(--muted); font-variant-numeric: tabular-nums;
+}
+
+/* Icon buttons */
+.ib {
+  width: 24px; height: 24px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--vscode-icon-foreground, var(--fg)); flex: none;
+}
+.ib:hover { background: var(--vscode-toolbar-hoverBackground, var(--hover)); }
+.spin .i, .spinning { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Header: the workspace name, nothing else */
+header { margin: 2px 0 8px; }
+.ws { display: block; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* One group per repository */
+.repo-group { margin-top: 10px; }
+.repo-group + .repo-group { border-top: 1px solid var(--line); padding-top: 8px; }
+.repo-head {
+  display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px; margin: 0 -4px; border-radius: 5px;
+  cursor: pointer; outline: none; min-width: 0;
+}
+.repo-head.fixed { cursor: default; }
+.repo-head:not(.fixed):hover { background: var(--hover); }
+.repo-head:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.chev { display: inline-flex; color: var(--muted); transition: transform .12s ease; }
+.chev .i { width: 12px; height: 12px; }
+.chev.open { transform: rotate(90deg); }
+.rname { font-weight: 600; white-space: nowrap; }
+.ron { color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.racts { display: inline-flex; visibility: hidden; }
+.repo-head:hover .racts, .repo-head:focus-within .racts, .racts .spin { visibility: visible; }
+.racts .ib { width: 22px; height: 22px; }
+.racts .ib .i { width: 14px; height: 14px; }
+.repo-body { padding-bottom: 2px; }
+.repo-body > .sec:first-child, .repo-body > .crumbs:first-child { margin-top: 6px; }
+.empty.small { padding: 8px 4px; text-align: left; }
+
+/* Search */
+.search {
+  display: flex; align-items: center; gap: 6px; padding: 0 2px 0 8px; height: 28px; border-radius: 5px;
+  background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent);
+}
+.search:focus-within { border-color: var(--accent); }
+.search > .i { color: var(--muted); width: 14px; height: 14px; }
+.search input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--vscode-input-foreground);
+  font: inherit; padding: 0;
+}
+.search input::placeholder { color: var(--vscode-input-placeholderForeground); }
+.search .ib { width: 22px; height: 22px; }
+.search .ib .i { width: 14px; height: 14px; }
+
+/* Local / remote switch */
+.tabs { display: flex; gap: 4px; margin: 10px 0 4px; padding: 2px; border-radius: 6px; background: var(--soft-bg); }
+.tab {
+  flex: 1; display: inline-flex; align-items: center; justify-content: center; height: 24px; border-radius: 4px;
+  color: var(--muted); font-size: 12px; font-weight: 500;
+}
+.tab .count { background: transparent; padding: 0 0 0 0; margin-left: 6px; }
+.tab:hover { color: var(--fg); }
+.tab.on { background: var(--vscode-editor-background); color: var(--fg); box-shadow: 0 0 0 1px var(--line); }
+
+/* Sections */
+.sec { margin-top: 12px; }
+.sec-title {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--muted);
+  font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+}
+.sec-title .i { width: 13px; height: 13px; }
+.sec-title.plain { margin-top: 12px; justify-content: space-between; text-transform: none; letter-spacing: 0; font-weight: 500; }
+
+/* Breadcrumb */
+.crumbs { display: flex; align-items: center; gap: 2px; margin-top: 10px; flex-wrap: wrap; }
+.crumbs .ib { margin-left: -4px; margin-right: 2px; }
+.crumb { padding: 2px 5px; border-radius: 4px; color: var(--muted); }
+.crumb:hover { background: var(--hover); color: var(--fg); }
+.crumb.last { color: var(--fg); font-weight: 600; }
+.crumbs .sep { color: var(--muted); opacity: .6; }
+.crumbs .sep .i { width: 12px; height: 12px; }
+
+/* Folders: one card per line. Icon, then the name with when it last changed under it, then the count */
+.grid { display: flex; flex-direction: column; gap: 6px; }
+.tile {
+  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 12px 7px 10px;
+  border-radius: var(--radius); background: var(--soft-bg); border: 1px solid var(--line);
+}
+.tile:hover { background: var(--hover); border-color: color-mix(in srgb, var(--folder) 40%, var(--line)); }
+.tile:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.fi { color: var(--folder); display: inline-flex; }
+.tile .fi .i { width: 20px; height: 20px; }
+.ttext { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 17px; }
+.tmeta { font-size: 11px; color: var(--muted); line-height: 15px; white-space: nowrap; }
+.tcount { font-weight: 600; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.tile .go { display: inline-flex; color: var(--muted); margin-left: -4px; margin-right: -4px; }
+.tile .go .i { width: 14px; height: 14px; }
+.grid .row + .row { margin-top: 0; }
+
+/* Branch rows: the same cards as folders, with the branch mark instead of a folder */
+.row {
+  position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 12px 7px 10px;
+  border-radius: var(--radius); background: var(--soft-bg); border: 1px solid var(--line); cursor: pointer; outline: none;
+}
+.row + .row { margin-top: 6px; }
+.bi { display: inline-flex; color: var(--muted); }
+.bi .i { width: 18px; height: 18px; margin: 1px; }
+.row:hover { background: var(--hover); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.row.current { background: var(--vscode-list-inactiveSelectionBackground); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.row.current .bi { color: var(--accent); }
+.tags { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; flex: none; }
+.pill { font-size: 10px; font-weight: 500; padding: 0 5px; line-height: 15px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.acts {
+  display: none; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border-radius: 5px; padding-left: 6px;
+  background: linear-gradient(var(--hover), var(--hover)), var(--vscode-sideBar-background);
+}
+.row.current .acts { background: var(--vscode-list-inactiveSelectionBackground); }
+.acts .ib { width: 24px; height: 24px; }
+.row:hover .acts, .row:focus-within .acts { display: inline-flex; }
+.row:hover .tags, .row:focus-within .tags { visibility: hidden; }
+mark { background: var(--vscode-editor-findMatchHighlightBackground); color: inherit; border-radius: 2px; }
+
+/* Search results, grouped by folder */
+.group { margin-top: 10px; }
+.group-title {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 4px; margin: 0 -4px 2px; border-radius: 4px;
+  font-size: 12px; color: var(--muted);
+}
+.group-title:hover { background: var(--hover); color: var(--fg); }
+.group-title .i { width: 14px; height: 14px; }
+.group .row { margin-left: 8px; }
+
+.empty { color: var(--muted); padding: 16px 4px; text-align: center; }
