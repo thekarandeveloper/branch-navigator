@@ -41,8 +41,9 @@ Local and remote branches are one list. A branch you have locally appears once a
 `local` beside it (with `(not on remote)` if it was never pushed). A branch that exists only
 on the remote names its remote, such as `origin`.
 
-The popup opens on the repository you last changed a file in. The repository button next to the
-search switches it by hand.
+The popup and the status bar follow the repository of the file in the active editor. With no
+file open, they follow the repository a file last changed in. The repository button next to the
+search switches it by hand until you move to another editor.
 
 The **⋯** menu on any branch:
 

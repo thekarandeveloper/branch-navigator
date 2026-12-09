@@ -26,6 +26,8 @@ let shownPr: PullRequest | undefined;
 let timer: NodeJS.Timeout | undefined;
 /** The repository a file last changed in: typed, saved, opened, or written to disk by anything. */
 let lastTouched: string | undefined;
+/** A repository picked by hand in the popup or sidebar; it holds until the active editor changes. */
+let picked: string | undefined;
 const watchers: vscode.FileSystemWatcher[] = [];
 
 const config = () => vscode.workspace.getConfiguration('branchNavigator');
@@ -96,20 +98,33 @@ function touch(file: string) {
   if (moved) { updateStatus(); }
 }
 
+/** The file in the active editor, when it is a file on disk (or a git view of one). */
+function activeFile(): string | undefined {
+  const uri = vscode.window.activeTextEditor?.document.uri;
+  return uri && (uri.scheme === 'file' || uri.scheme === 'git') ? uri.fsPath : undefined;
+}
+
 /**
- * The repository to show: the one a file last changed in this session. Before
- * anything has changed, the one whose uncommitted files were written most
- * recently, then the open editor's, then the first.
+ * The repository the status bar and popup follow, in this order:
+ * 1. one picked by hand, until the active editor changes
+ * 2. the repository of the file open in the active editor
+ * 3. the repository a file last changed in (typed, saved, or written by anything)
+ * 4. the one whose uncommitted files were written most recently
+ * 5. the first
  */
 function activeRepo(): Repo | undefined {
+  const manual = repos.find(r => r.root === picked);
+  if (manual) { return manual; }
+
+  const file = activeFile();
+  const open = file ? repoContaining(file) : undefined;
+  if (open) { return open; }
+
   const touched = repos.find(r => r.root === lastTouched);
   if (touched) { return touched; }
 
   const newest = [...repos].sort((a, b) => b.lastChange - a.lastChange)[0];
-  if (newest?.lastChange) { return newest; }
-
-  const file = vscode.window.activeTextEditor?.document.uri.fsPath;
-  return (file && repoContaining(file)) || repos[0];
+  return newest?.lastChange ? newest : repos[0];
 }
 
 /** The same two items VS Code's own git extension shows, reading the same way. */
@@ -241,7 +256,7 @@ export async function activate(context: vscode.ExtensionContext) {
   board = new BranchNavigator(context.extensionUri, {
     host, favs,
     active: activeRepo,
-    choose: root => { lastTouched = root; updateStatus(); },
+    choose: root => { picked = root; updateStatus(); },
     menu: (repo, branch) => branchActions(host, favs, repo, branch),
     newBranch: (repo, from) => newBranchDialog(host, repo, from)
   });
@@ -259,7 +274,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('branchNavigator.branchesPopup', () =>
-      branchesPopup(host, favs, activeRepo(), chosen => { lastTouched = chosen.root; updateStatus(); })),
+      branchesPopup(host, favs, activeRepo(), chosen => { picked = chosen.root; updateStatus(); })),
     vscode.commands.registerCommand('branchNavigator.branchMenu', (arg: unknown) =>
       onBranch(arg, (repo, node) => branchActions(host, favs, repo, node.branch))),
 
@@ -332,9 +347,8 @@ export async function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     actions.onDidChangeBusy(() => updateStatus()),
-    vscode.window.onDidChangeActiveTextEditor(e => {
-      if (e?.document.uri.scheme === 'file') { touch(e.document.uri.fsPath); }
-    }),
+    // Switching editors decides the repository first; a hand pick gives way to it.
+    vscode.window.onDidChangeActiveTextEditor(() => { picked = undefined; updateStatus(); }),
     vscode.workspace.onDidChangeTextDocument(e => {
       if (e.document.uri.scheme === 'file' && e.contentChanges.length) { touch(e.document.uri.fsPath); }
     }),

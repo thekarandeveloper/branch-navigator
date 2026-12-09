@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.5
+- The status bar and popup follow the repository of the file in the active editor first; with no file open, the repository a file last changed in.
+
 ## 0.5.4
 - In the sidebar the Branches heading comes first, with the breadcrumb under it.
 - README screenshot updated.

@@ -2,7 +2,7 @@
   "name": "branch-navigator",
   "displayName": "Branch Navigator",
   "description": "The Android Studio branches popup and Branches pane, for VS Code, across every repository in the workspace.",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "publisher": "rachnalabs",
   "license": "MIT",
   "engines": {
