@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.1
+- The popup shows Local and remote as one list. Folder counts cover both, a local branch says `local`, and a remote-only branch names its remote.
+
 ## 0.5.0
 - First public release, as **Branch Navigator** (it was Branch Board while in development).
 - Settings and commands are now under `branchNavigator.*`.

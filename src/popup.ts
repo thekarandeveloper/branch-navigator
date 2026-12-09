@@ -23,13 +23,14 @@ interface Row extends vscode.QuickPickItem {
 function markers(repo: Repo, b: Branch): string {
   const out: string[] = [];
   if (b.kind === 'local') {
+    out.push('local');
     if (b.current) { out.push('current'); }
     if (b.ahead) { out.push(`↑${b.ahead}`); }
     if (b.behind) { out.push(`↓${b.behind}`); }
     if (b.gone) { out.push('(remote gone)'); }
     else if (!b.upstream) { out.push('(not on remote)'); }
-  } else if (repo.locals.some(l => l.name === b.name)) {
-    out.push('checked out');
+  } else {
+    out.push(repo.locals.some(l => l.name === b.name) ? `${b.remote} · checked out` : b.remote ?? 'remote');
   }
   return out.join('  ');
 }
@@ -139,6 +140,22 @@ export function splitTyped(typed: string): { base: string; partial: string } {
  * When nothing at this level matches, fall back to every branch whose name contains
  * the text, so a search for "remove" still finds alex/fix/remove-banner.
  */
+/**
+ * Local and remote branches as one list. A name that exists locally appears once, as the
+ * local branch, dated by whichever side changed last. A remote-only branch keeps its remote.
+ */
+export function mergeBranches(locals: Branch[], remotes: Branch[]): Branch[] {
+  const byName = new Map<string, Branch>();
+  for (const b of locals) { byName.set(b.name, b); }
+  for (const b of remotes) {
+    if (b.name === 'HEAD') { continue; }
+    const have = byName.get(b.name);
+    if (!have) { byName.set(b.name, b); }
+    else if (have.kind === 'local' && b.date > have.date) { byName.set(b.name, { ...have, date: b.date }); }
+  }
+  return [...byName.values()];
+}
+
 export function levelOf<T extends { name: string; date?: number }>(branches: T[], typed: string): { folders: { prefix: string; count: number; latest: number }[]; leaves: T[]; deep: T[] } {
   const { base, partial } = splitTyped(typed);
   const lower = partial.toLowerCase();
@@ -168,19 +185,14 @@ export function levelOf<T extends { name: string; date?: number }>(branches: T[]
 
 function showPopupOnce(host: Host, favs: Favorites, repos: Repo[], repo: Repo, startAt = ''): Promise<PopupResult> {
   let current: Branch | undefined;
-  let sections: { heading: string; branches: Branch[] }[] = [];
+  /** Local and remote merged into one list: one row per branch name, the local branch when there is one. */
+  let merged: Branch[] = [];
 
   // Read once now, and again after a fetch, so the list updates without closing.
   const load = (r: Repo) => {
     repo = r;
     current = r.locals.find(b => b.current);
-    sections = [{ heading: 'Local', branches: r.locals }];
-    if (cfg(r.root).get<boolean>('showRemoteBranches') ?? true) {
-      for (const remote of r.remotes) {
-        const branches = r.remoteBranches.filter(b => b.remote === remote);
-        if (branches.length) { sections.push({ heading: remote, branches }); }
-      }
-    }
+    merged = mergeBranches(r.locals, (cfg(r.root).get<boolean>('showRemoteBranches') ?? true) ? r.remoteBranches : []);
   };
   load(repo);
 
@@ -236,13 +248,10 @@ function showPopupOnce(host: Host, favs: Favorites, repos: Repo[], repo: Repo, s
       });
     }
 
-    let found = false;
-    for (const section of sections) {
-      const { folders, leaves, deep } = levelOf(section.branches, typed);
-      if (!folders.length && !leaves.length && !deep.length) { continue; }
-      found = true;
-
-      rows.push({ ...separator(section.heading), alwaysShow: true });
+    const { folders, leaves, deep } = levelOf(merged, typed);
+    const found = folders.length + leaves.length + deep.length > 0;
+    if (found) {
+      if (rows.length && !rows[rows.length - 1].folder) { rows.push({ ...separator(''), alwaysShow: true }); }
 
       for (const f of folders) {
         rows.push({

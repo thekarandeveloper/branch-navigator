@@ -3,7 +3,7 @@ import { createArgs, isBusy, legacyCreateArgs, sync } from '../src/actions';
 import { Favorites } from '../src/favorites';
 import { numberFromName, relate } from '../src/pr';
 import { boardRepo, level } from '../src/boardModel';
-import { branchCrumb, branchRowForTest, headText, levelOf, splitTyped } from '../src/popup';
+import { branchCrumb, branchRowForTest, headText, levelOf, mergeBranches, splitTyped } from '../src/popup';
 import { foldersAt, globToRegExp, isHalfTyped, isProtected } from '../src/names';
 import { Branch, Repo } from '../src/repo';
 
@@ -193,6 +193,26 @@ console.log('sidebar board: folders as a grid, branches as a list');
   check('board drops origin/HEAD and marks remote branches checked out here', () =>
     assert.deepStrictEqual(br.remotes[0].branches.map(b => [b.n, b.h]), [['main', 1]]));
   check('board pins only branches that still exist', () => assert.deepStrictEqual(br.favs, ['main']));
+}
+
+console.log('popup: Local and remote as one list');
+{
+  const locals = [local('main', { current: true, upstream: 'origin/main', date: 10 }), local('alex/fix/login', { date: 5 }), local('alex/wip', { date: 3 })];
+  const remotes = [remote('origin/main'), remote('origin/alex/fix/login'), remote('origin/alex/fix/crash'), remote('origin/HEAD')];
+  remotes[1].date = 9; remotes[2].date = 7;
+  const m = mergeBranches(locals, remotes);
+  check('one row per name, local wins', () =>
+    assert.deepStrictEqual(m.map(b => `${b.name}:${b.kind}`).sort(), ['alex/fix/crash:remote', 'alex/fix/login:local', 'alex/wip:local', 'main:local']));
+  check('origin/HEAD is dropped', () => assert.ok(!m.some(b => b.name === 'HEAD')));
+  check('a local branch takes the newer remote date', () => assert.strictEqual(m.find(b => b.name === 'alex/fix/login')!.date, 9));
+  check('folder counts are unique names across both', () =>
+    assert.deepStrictEqual(levelOf(m, 'alex/').folders.map(f => `${f.prefix}:${f.count}`), ['alex/fix/:2']));
+  check('a local leaf says local', () =>
+    assert.ok(String(branchRowForTest(repo, local('alex/wip'), favsForRows).description).startsWith('local')));
+  check('a remote-only leaf names its remote, not local', () => {
+    const d = String(branchRowForTest(repo, remote('origin/alex/fix/crash'), favsForRows).description);
+    assert.ok(d.startsWith('origin') && !d.includes('local'));
+  });
 }
 
 console.log('pull request proven by commits, not by name');

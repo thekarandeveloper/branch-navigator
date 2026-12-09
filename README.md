@@ -36,6 +36,10 @@ left. Press Enter, or type the slash, to go inside. A word that is not a folder 
 finds every branch with that word in its name. While you search, the most recently updated
 branch comes first.
 
+Local and remote branches are one list. A branch you have locally appears once and says
+`local` beside it (with `(not on remote)` if it was never pushed). A branch that exists only
+on the remote names its remote, such as `origin`.
+
 The popup opens on the repository you last changed a file in. The repository button next to the
 search switches it by hand.
 
