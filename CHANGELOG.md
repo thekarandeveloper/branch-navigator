@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0
+- A pull request raised in the browser now appears without a reload. GitHub is asked again whenever the window comes back into focus, and every four minutes while it is in front. Nothing on this machine changes when a pull request is opened, so until now nothing ever thought to ask again.
+- The GitHub CLI is found even when VS Code was started from the Dock and has none of a shell's PATH: Homebrew's and the installers' paths are tried too. Not finding it is no longer final for the session either, it is tried again ten minutes later, so installing gh needs no restart.
+
+## 0.5.14
+- A click anywhere else closes the popup again. Nothing is lost by it: opening it again brings back the repository, the letters typed and the create dialog as they were.
+
+## 0.5.13
+- Create New Branch opens as the box alone. The row that makes the branch appears with the first letter typed.
+
+## 0.5.12
+- Create New Branch opens on one row, the one that makes the branch. The folders and branches that already exist appear as you type, because that is when they are a suggestion for what you are writing.
+
+## 0.5.11
+- Typing a new branch name is steady now. The list is redrawn only when it would look different, and the name is judged as each letter lands instead of waiting on a git process per keystroke; git's own check on the name runs once typing pauses.
+- The popup and the Create New Branch dialog stay open when you click into the editor. Escape still closes them.
+- Closed without choosing anything, the next click opens it where you left it: the same repository, the same letters typed, and the create dialog if that is what was open. Forgotten after five minutes.
+
+## 0.5.10
+- A repository nested in a workspace folder says which folder it is in: `02-Sakhi/02-Platforms/01-iOS`, not `02-Platforms/01-iOS`. Two products with the same inner path no longer read the same in the status bar, the popup and the pane.
+
 ## 0.5.9
 - Creating or checking out a branch is one smooth step in the status bar: the sync icon spins while git works, then the branch name changes once. No second "now on" message beside it, and no redraw for each half-done git state.
 

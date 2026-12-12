@@ -199,10 +199,20 @@ export async function discover(): Promise<{ root: string; label: string }[]> {
     }
   }
 
+  return [...roots].sort().map(root => ({ root, label: labelFor(root) }));
+}
+
+/**
+ * What a repository is called in the status bar, the popup and the pane.
+ * A repository nested inside a workspace folder carries that folder's name first,
+ * so "02-Platforms/01-iOS" in two products reads as "02-Sakhi/02-Platforms/01-iOS"
+ * and "03-Plate/02-Platforms/01-App", never as the same two words twice.
+ */
+export function labelFor(root: string): string {
   const folders = vscode.workspace.workspaceFolders ?? [];
-  return [...roots].sort().map(root => {
-    const owner = folders.find(f => root === f.uri.fsPath || root.startsWith(f.uri.fsPath + path.sep));
-    const label = owner && root !== owner.uri.fsPath ? path.relative(owner.uri.fsPath, root) : path.basename(root);
-    return { root, label };
-  });
+  const owner = folders.find(f => root === f.uri.fsPath || root.startsWith(f.uri.fsPath + path.sep));
+  if (!owner) { return path.basename(root); }
+  if (root === owner.uri.fsPath) { return owner.name; }
+  const inside = path.relative(owner.uri.fsPath, root).split(path.sep).join('/');
+  return `${owner.name}/${inside}`;
 }

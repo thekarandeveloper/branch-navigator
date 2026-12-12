@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as actions from './actions';
 import { Host } from './actions';
 import { Favorites } from './favorites';
-import { cfg, foldersAt, isHalfTyped, validate } from './names';
+import { cfg, foldersAt, gitRefusal, isHalfTyped, validate, validateLocal } from './names';
 import { findPullRequest, stateWord } from './pr';
 import { Branch, Repo } from './repo';
 
@@ -18,6 +18,49 @@ interface Row extends vscode.QuickPickItem {
   /** A folder row: picking it opens this prefix. */
   folder?: string;
   run?: () => Promise<unknown> | void;
+}
+
+/* ------------------------------------------------- picking up where it left off */
+
+/**
+ * What was on screen when a popup closed without a choice being made. A click anywhere
+ * else closes it, as any popup should, and nothing is lost by that: opening it again
+ * brings back the same thing in the same state: the same repository, the
+ * same letters typed, and the create dialog if that is what was open. A popup put
+ * away and come back to an hour later starts fresh, so this is forgotten after a while.
+ */
+interface Resume { at: number; root: string; view: 'branches' | 'create'; value: string; base?: string; }
+const resumeWindow = 5 * 60 * 1000;
+let resume: Resume | undefined;
+
+function remember(state: Omit<Resume, 'at'>): void {
+  resume = state.value.trim() ? { ...state, at: Date.now() } : undefined;
+}
+
+function peekResume(root: string): Resume | undefined {
+  if (!resume || resume.root !== root || Date.now() - resume.at > resumeWindow) { return undefined; }
+  return resume;
+}
+
+function clearResume(): void { resume = undefined; }
+
+/** For tests only. */
+export function forgetResumeForTest(): void { resume = undefined; }
+
+/**
+ * Rows are only handed to VS Code when they would look different. Reassigning an
+ * identical list redraws it, which is what makes a list jump about while it is typed in.
+ * What was highlighted stays highlighted when it is still in the list.
+ */
+function applyRows<T extends vscode.QuickPickItem>(qp: vscode.QuickPick<T>, rows: T[], state: { key: string }): boolean {
+  const key = rows.map(r => `${r.kind ?? 0}\u0001${r.label}\u0001${r.description ?? ''}`).join('\u0000');
+  if (key === state.key) { return false; }
+  state.key = key;
+  const was = qp.activeItems[0];
+  const same = was ? rows.find(r => r.label === was.label && r.kind === was.kind) : undefined;
+  qp.items = rows;
+  qp.activeItems = [same ?? rows[0]].filter(Boolean) as T[];
+  return true;
 }
 
 function markers(repo: Repo, b: Branch): string {
@@ -84,7 +127,16 @@ export async function branchesPopup(
 
   let repo = active ?? repos[0];
 
+  // Opened again after it was closed without a choice: the same state as it was left in.
+  const back = peekResume(repo.root);
+  if (back?.view === 'create') {
+    clearResume();
+    await newBranchDialog(host, repo, back.base, back.value);
+    return;
+  }
   let startAt = '';
+  if (back) { clearResume(); startAt = back.value; }
+
   for (;;) {
     const result = await showPopupOnce(host, favs, repos, repo, startAt);
     startAt = '';
@@ -296,13 +348,15 @@ function showPopupOnce(host: Host, favs: Favorites, repos: Repo[], repo: Repo, s
   };
   setButtons();
 
+  const drawn = { key: '' };
   const render = () => {
     const typed = qp.value;
     const { base } = splitTyped(typed);
-    qp.title = base
+    const title = base
       ? [repo.label, ...base.slice(0, -1).split('/')].join('  \u203a  ')
       : `Branches \u00b7 ${repo.label}`;
-    qp.items = build(typed);
+    if (qp.title !== title) { qp.title = title; }
+    applyRows(qp, build(typed), drawn);
   };
 
   return new Promise<PopupResult>(resolve => {
@@ -360,6 +414,9 @@ function showPopupOnce(host: Host, favs: Favorites, repos: Repo[], repo: Repo, s
 
     qp.onDidHide(() => {
       busyWatch.dispose();
+      if (outcome.kind === 'dismissed') {
+        remember({ root: repo.root, view: 'branches', value: qp.value });
+      }
       qp.dispose();
       resolve(outcome);
     });
@@ -476,7 +533,7 @@ interface CreateRow extends vscode.QuickPickItem {
  * The base is the project's default branch (or the branch it was opened from), and the
  * new branch is checked out unless branchNavigator.checkoutOnCreate says otherwise.
  */
-export async function newBranchDialog(host: Host, startRepo: Repo, startBase?: string): Promise<void> {
+export async function newBranchDialog(host: Host, startRepo: Repo, startBase?: string, startName?: string): Promise<void> {
   const repo = startRepo;
   const base = startBase ?? defaultBaseRef(repo);
   const checkoutAfter = cfg(repo.root).get<boolean>('checkoutOnCreate') ?? true;
@@ -484,19 +541,32 @@ export async function newBranchDialog(host: Host, startRepo: Repo, startBase?: s
   let reason: string | undefined;
   let name = '';
 
+  // Opened again after it was closed without a branch being made: the same letters back.
+  const back = startName === undefined ? peekResume(repo.root) : undefined;
+  const opening = startName ?? (back?.view === 'create' && back.base === startBase ? back.value : '');
+  if (opening && startName === undefined) { clearResume(); }
+
   const qp = vscode.window.createQuickPick<CreateRow>();
   qp.placeholder = 'New branch name, a slash makes a folder';
   qp.matchOnDescription = false;
   qp.matchOnDetail = false;
   (qp as any).sortByLabel = false;
+  let done = false;
   const where = host.repos().length > 1 ? ` in ${repo.label}` : '';
   qp.title = startBase ? `New Branch from ${startBase}${where}` : `Create New Branch${where}`;
 
+  const drawn = { key: '' };
   const render = () => {
     const rows: CreateRow[] = [];
 
-    if (!name || isHalfTyped(name)) {
-      rows.push({ label: `$(add) ${name || 'New branch'}`, description: `from ${base}`, alwaysShow: true, action: 'none' });
+    // An empty box is the whole dialog: nothing to create and nothing to suggest yet.
+    if (!name) {
+      applyRows(qp, rows, drawn);
+      return;
+    }
+
+    if (isHalfTyped(name)) {
+      rows.push({ label: `$(add) ${name}`, description: `from ${base}`, alwaysShow: true, action: 'none' });
     } else {
       rows.push({
         label: reason ? `$(circle-slash) ${name}` : `$(add) Create "${name}"`,
@@ -505,9 +575,11 @@ export async function newBranchDialog(host: Host, startRepo: Repo, startBase?: s
       });
     }
 
+    // Nothing typed yet: the create row alone. The branches that already exist are a
+    // suggestion for what is being typed, and there is nothing to suggest against yet.
     const { base: typedBase } = splitTyped(name);
-    const { folders, leaves, deep } = levelOf(merged, name);
-    const matches = name ? [...leaves.map(b => ({ b, shown: b.name.slice(typedBase.length) })), ...deep.map(b => ({ b, shown: b.name }))] : [];
+    const { folders, leaves, deep } = name ? levelOf(merged, name) : { folders: [], leaves: [], deep: [] };
+    const matches = [...leaves.map(b => ({ b, shown: b.name.slice(typedBase.length) })), ...deep.map(b => ({ b, shown: b.name }))];
 
     if (folders.length || matches.length) { rows.push({ label: '', kind: vscode.QuickPickItemKind.Separator, alwaysShow: true, action: 'none' }); }
     for (const f of folders.slice(0, 15)) {
@@ -518,21 +590,36 @@ export async function newBranchDialog(host: Host, startRepo: Repo, startBase?: s
       rows.push({ label: `$(${icon}) ${shown}`, description: markers(repo, b), alwaysShow: true, action: 'checkout', branch: b });
     }
 
-    qp.items = rows;
-    qp.activeItems = [rows[0]];
+    applyRows(qp, rows, drawn);
   };
 
+  /**
+   * Each keystroke is judged here and now, with the checks that need no process, and the
+   * list is redrawn once. Git's own verdict on the name costs a process, so it is asked
+   * only once typing pauses, and it redraws nothing unless it refuses the name.
+   */
   let token = 0;
-  const revalidate = async () => {
+  let asking: ReturnType<typeof setTimeout> | undefined;
+  const revalidate = () => {
     const mine = ++token;
     name = qp.value.trim();
-    const message = name && !isHalfTyped(name) ? await validate(name, repo) : undefined;
-    if (mine !== token) { return; }
-    reason = message;
+    const judge = name !== '' && !isHalfTyped(name);
+    reason = judge ? validateLocal(name, repo) : undefined;
     render();
+
+    if (asking) { clearTimeout(asking); asking = undefined; }
+    if (!judge || reason) { return; }
+    const asked = name;
+    asking = setTimeout(() => {
+      void gitRefusal(asked, repo).then(refusal => {
+        if (mine !== token || !refusal) { return; }
+        reason = refusal;
+        render();
+      });
+    }, 200);
   };
 
-  qp.onDidChangeValue(() => void revalidate());
+  qp.onDidChangeValue(() => revalidate());
 
   qp.onDidAccept(async () => {
     const picked = qp.selectedItems[0];
@@ -541,23 +628,31 @@ export async function newBranchDialog(host: Host, startRepo: Repo, startBase?: s
       case 'none':
         return;
       case 'create':
+        done = true;
         qp.hide();
         await actions.createBranch(host, repo, { name, base, checkoutAfter });
         return;
       case 'folder':
         qp.value = picked.value!;
-        await revalidate();
+        revalidate();
         return;
       case 'checkout':
+        done = true;
         qp.hide();
         if (!picked.branch!.current) { await actions.checkout(host, repo, picked.branch!); }
         return;
     }
   });
 
-  render();
+  qp.value = opening;
+  revalidate();
   await new Promise<void>(resolve => {
-    qp.onDidHide(() => { qp.dispose(); resolve(); });
+    qp.onDidHide(() => {
+      if (asking) { clearTimeout(asking); }
+      if (!done) { remember({ root: repo.root, view: 'create', value: qp.value, base: startBase }); }
+      qp.dispose();
+      resolve();
+    });
     qp.show();
   });
 }

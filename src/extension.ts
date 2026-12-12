@@ -7,7 +7,7 @@ import { git, log } from './git';
 import { PullRequest, cachedPullRequest, findPullRequest, relationSentence, stateWord } from './pr';
 import { validate } from './names';
 import { branchActions, branchesPopup, newBranchDialog } from './popup';
-import { Repo, discover, readRepo } from './repo';
+import { Repo, discover, readRepo, labelFor } from './repo';
 import { BranchNavigator } from './board';
 import type { Branch } from './repo';
 
@@ -44,7 +44,7 @@ async function reload(root?: string): Promise<void> {
   }
   const found = await discover();
   for (const root of adopted) {
-    if (!found.some(f => f.root === root)) { found.push({ root, label: path.basename(root) }); }
+    if (!found.some(f => f.root === root)) { found.push({ root, label: labelFor(root) }); }
   }
   repos = await Promise.all(found.map(f => readRepo(f.root, f.label)));
   for (const repo of repos) { await favs.prune(repo.root, new Set(repo.locals.map(b => b.name))); }
@@ -215,6 +215,31 @@ function updateStatus() {
   syncItem.show();
 }
 
+/**
+ * A pull request is raised on github.com, where nothing on this machine changes, so
+ * nothing here would ever think to ask again. GitHub is asked afresh when the window
+ * comes back into focus, and every few minutes while it is in front: open the browser,
+ * raise the pull request, come back, and the number is there.
+ */
+let lastPrLook = 0;
+function recheckPullRequest(force = false): void {
+  const repo = activeRepo();
+  if (!repo?.head) { return; }
+  if (!force && Date.now() - lastPrLook < 30_000) { return; }
+  lastPrLook = Date.now();
+  const head = repo.head;
+  const root = repo.root;
+  // The icon on screen stays until GitHub answers, so a look that changes nothing shows nothing.
+  void findPullRequest(root, head, true).then(found => {
+    const still = activeRepo();
+    if (still?.root !== root || still.head !== head) { return; }
+    if (found?.number !== shownPr?.number || found?.state !== shownPr?.state || found?.relation !== shownPr?.relation) {
+      updatePrItem(still);
+      board?.refresh();
+    }
+  });
+}
+
 /** The GitHub icon beside the sync arrows, shown only when the branch has a pull request. */
 function updatePrItem(repo: Repo) {
   const head = repo.head;
@@ -378,7 +403,10 @@ export async function activate(context: vscode.ExtensionContext) {
     })
   );
 
+  const prTimer = setInterval(() => { if (vscode.window.state.focused) { recheckPullRequest(true); } }, 4 * 60 * 1000);
   context.subscriptions.push(
+    { dispose: () => clearInterval(prTimer) },
+    vscode.window.onDidChangeWindowState(state => { if (state.focused) { recheckPullRequest(); } }),
     actions.onDidChangeBusy(() => {
       updateStatus();
       if (pending.size || fullReload) { flush(); }

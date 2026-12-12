@@ -1,4 +1,6 @@
 import { execFile } from 'child_process';
+import { existsSync } from 'fs';
+import * as os from 'os';
 import { git, log } from './git';
 import { isProtected } from './names';
 
@@ -29,19 +31,50 @@ const TTL = 5 * 60 * 1000;
 
 const cache = new Map<string, { at: number; pr?: PullRequest }>();
 const inflight = new Map<string, Promise<PullRequest | undefined>>();
-let ghMissing = false;
 
-function gh(cwd: string, args: string[]): Promise<string | undefined> {
-  if (ghMissing) { return Promise.resolve(undefined); }
+/**
+ * Where gh is. A window started from the Dock has none of a shell's PATH, so plain
+ * `gh` is not found however well it works in a terminal; the places Homebrew and the
+ * installers put it are tried before giving up. Not finding it is never final either:
+ * it is tried again ten minutes later, so installing gh does not need a restart.
+ */
+const ghPlaces = ['/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/usr/bin/gh', `${os.homedir()}/.local/bin/gh`];
+let ghAt: string | undefined;
+let ghMissingSince = 0;
+const ghRetry = 10 * 60 * 1000;
+
+function run(cmd: string, cwd: string, args: string[]): Promise<{ out?: string; missing: boolean }> {
   return new Promise(resolve => {
-    execFile('gh', args, {
+    execFile(cmd, args, {
       cwd, timeout: 15_000, maxBuffer: 16 * 1024 * 1024,
       env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
     }, (err, stdout) => {
-      if (err && (err as any).code === 'ENOENT') { ghMissing = true; }
-      resolve(err ? undefined : stdout.toString());
+      const missing = !!err && (err as any).code === 'ENOENT';
+      resolve({ out: err ? undefined : stdout.toString(), missing });
     });
   });
+}
+
+async function gh(cwd: string, args: string[]): Promise<string | undefined> {
+  if (!ghAt && ghMissingSince && Date.now() - ghMissingSince < ghRetry) { return undefined; }
+
+  const first = await run(ghAt ?? 'gh', cwd, args);
+  if (!first.missing) { ghMissingSince = 0; return first.out; }
+
+  for (const place of ghPlaces) {
+    if (!existsSync(place)) { continue; }
+    const again = await run(place, cwd, args);
+    if (again.missing) { continue; }
+    ghAt = place;
+    ghMissingSince = 0;
+    log.appendLine(`  gh found at ${place}`);
+    return again.out;
+  }
+
+  ghAt = undefined;
+  if (!ghMissingSince) { log.appendLine('  gh is not on PATH; pull requests cannot be read'); }
+  ghMissingSince = Date.now();
+  return undefined;
 }
 
 interface Raw {

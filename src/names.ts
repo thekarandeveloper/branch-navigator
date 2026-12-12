@@ -54,10 +54,12 @@ export function isHalfTyped(name: string): boolean {
 }
 
 /**
- * Every reason a name must be refused before git is asked to make it.
+ * Every reason a name must be refused that can be seen without asking git.
+ * Kept separate, and synchronous, so a dialog can judge each keystroke as it is
+ * typed: a process spawned per letter is what makes a list flicker.
  * The ref path clash is the one git only reports after it has already failed.
  */
-export async function validate(name: string, repo: Repo): Promise<string | undefined> {
+export function validateLocal(name: string, repo: Repo): string | undefined {
   const c = cfg(repo.root);
   if (!name) { return undefined; }
 
@@ -92,8 +94,18 @@ export async function validate(name: string, repo: Repo): Promise<string | undef
     if (other.startsWith(name + '/')) { return `"${other}" exists, so "${name}" cannot be a branch as well.`; }
   }
 
-  const ok = await git(repo.root, ['check-ref-format', '--branch', name], { allowFail: true });
-  if (ok.code !== 0) { return 'Git will not accept this name.'; }
-
   return undefined;
+}
+
+/** The last word on a name: every local check, then git's own. */
+export async function validate(name: string, repo: Repo): Promise<string | undefined> {
+  const local = validateLocal(name, repo);
+  if (local || !name) { return local; }
+  return gitRefusal(name, repo);
+}
+
+/** Git's own verdict on a name, the one check that needs a process. */
+export async function gitRefusal(name: string, repo: Repo): Promise<string | undefined> {
+  const ok = await git(repo.root, ['check-ref-format', '--branch', name], { allowFail: true });
+  return ok.code === 0 ? undefined : 'Git will not accept this name.';
 }
