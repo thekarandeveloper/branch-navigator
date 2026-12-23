@@ -300,8 +300,9 @@ function showPopupOnce(host: Host, favs: Favorites, repos: Repo[], repo: Repo, s
         for (const b of recent) { rows.push({ ...branchRow(repo, b, favs), alwaysShow: true }); }
         rows.push({ ...separator('Branches'), alwaysShow: true });
       }
-    } else if (base) {
-      // Inside a folder: one row to climb back out.
+    } else if (base && !merged.some(b => b.name === typed)) {
+      // Inside a folder: one row to climb back out. Not once the whole name of a
+      // branch is typed: that branch is the answer, so it is the row that is selected.
       const parent = base.slice(0, base.slice(0, -1).lastIndexOf('/') + 1);
       const parentName = parent ? parent.slice(0, -1).split('/').pop() : '';
       rows.push({
@@ -324,7 +325,10 @@ function showPopupOnce(host: Host, favs: Favorites, repos: Repo[], repo: Repo, s
         });
       }
       const searching = splitTyped(typed).partial !== '';
-      for (const b of searching ? leaves : sortLeaves(leaves)) { rows.push(leafRow(b, base)); }
+      // A branch whose whole name is typed comes first, ahead of longer names that start the same.
+      const ordered = (searching ? leaves : sortLeaves(leaves))
+        .sort((a, b) => Number(b.name === typed) - Number(a.name === typed));
+      for (const b of ordered) { rows.push(leafRow(b, base)); }
       for (const b of deep) { rows.push(leafRow(b, '')); }
     }
 

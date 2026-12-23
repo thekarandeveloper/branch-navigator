@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.1
+- Typing the whole name of a branch inside a folder drops the Back row, so the branch is the row selected and Enter opens it.
+
 ## 0.6.0
 - A pull request raised in the browser now appears without a reload. GitHub is asked again whenever the window comes back into focus, and every four minutes while it is in front. Nothing on this machine changes when a pull request is opened, so until now nothing ever thought to ask again.
 - The GitHub CLI is found even when VS Code was started from the Dock and has none of a shell's PATH: Homebrew's and the installers' paths are tried too. Not finding it is no longer final for the session either, it is tried again ten minutes later, so installing gh needs no restart.
